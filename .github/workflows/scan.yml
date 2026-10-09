@@ -24,6 +24,9 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Les secrets (DISCORD_BOT_TOKEN, DISCORD_USER_ID...) sont des "Environment secrets" de l'environnement
+    # GitHub nomme DISCORD_BOT_TOKEN. S'ils sont plutot crees comme "Repository secrets", supprime cette ligne.
+    environment: DISCORD_BOT_TOKEN
     env:
       # `secrets` n'est pas lisible dans un `if` : on passe par une variable
       HAS_DISCORD_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN != '' }}
