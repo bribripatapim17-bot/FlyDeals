@@ -44,7 +44,7 @@ origins:
 #   discord_dm       : message prive du bot
 #   email
 # `setup-discord` remplace automatiquement discord_webhook par discord_channels une fois les salons crees.
-channels: [discord_webhook]
+channels: [discord_channels]
 
 # Serveur Discord : categorie + un salon par niveau. Les IDs sont remplis AUTOMATIQUEMENT par
 #   python -m flightbot setup-discord      (cree la categorie et les salons, ne touche a rien d'autre)
@@ -52,10 +52,10 @@ channels: [discord_webhook]
 discord:
   category: "✈️ FLYDEALS"
   channels:
-    good: ""     # 🟢┃bonnes-affaires          (good_pct -> great_pct)
-    great: ""    # 🔥┃gros-deals               (great_pct -> error_pct)
-    error: ""    # 🚨┃jackpot-à-ne-pas-rater   (error_pct et plus)
-    status: ""   # 🛰️┃radar                   (infos techniques du bot)
+    good: "1558129401668042842"  # 🟢┃bonnes-affaires          (good_pct -> great_pct)
+    great: "1558129403475795978"  # 🔥┃gros-deals               (great_pct -> error_pct)
+    error: "1558129405321150466"  # 🚨┃jackpot-à-ne-pas-rater   (error_pct et plus)
+    status: "1558129407644667956"  # 🛰️┃radar                   (infos techniques du bot)
 
 # Fenetre de dates explorees : chaque visite d'une route tire une date au hasard
 # dans [min_lead_days, horizon_days] ; quand un prix est bon, les dates voisines
