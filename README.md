@@ -44,7 +44,7 @@ Test sans rien envoyer (vraies requêtes Google, aucune alerte) :
 3. Relance la même commande : elle **crée la catégorie `✈️ FLYDEALS` avec les 4 salons** (sans toucher au reste du serveur), écrit leurs IDs dans `config.yaml` et bascule l'envoi sur ces salons. Elle est relançable sans risque (pas de doublons ; `--dry-run` pour voir sans créer).
 4. Teste : `.\.venv\Scripts\python -m flightbot test-notify` envoie 3 offres **FICTIVES** (une par niveau, marquées « 🧪 EXEMPLE FICTIF »).
 
-**Faire le ménage sur le serveur** (à lancer toi-même, dans ton terminal) :
+**Faire le ménage sur le serveur** — le plus simple : **double-clique sur `menage-discord.bat`** (dans le dossier du projet) ; il te demande les mots à chercher, te montre la liste (simulation), puis te demande « OUI » avant de supprimer. En ligne de commande (à lancer toi-même, dans ton terminal) :
 
 ```powershell
 # 1. Simulation (ne fait que lire) : montre ce qui serait supprimé
