@@ -23,11 +23,20 @@ def test_cheapest_applies_filters():
     assert analyze.cheapest(offers, Filters(max_stops=None, max_flight_hours=1)) is None  # 100 min/leg
 
 
-def test_evaluate_deal_with_estimated_reference(cfg):
-    task = make_task()  # BCN ref 200
-    deal = analyze.evaluate(task, make_offer(60), 200, "estimation", cfg)
+def test_evaluate_deal_with_observed_reference_can_be_a_jackpot(cfg):
+    task = make_task()  # BCN
+    deal = analyze.evaluate(task, make_offer(60), 200, "historique route (12 obs.)", cfg)
     assert deal is not None
     assert deal.tier == TIER_ERROR and round(deal.pct_off) == 70 and deal.saving == 140
+
+
+def test_estimate_alone_never_makes_a_jackpot(cfg):
+    # -70 % face a une simple estimation : au mieux "gros deal", jamais jackpot (pas de mention @toi)
+    deal = analyze.evaluate(make_task(), make_offer(60), 200, "estimation", cfg)
+    assert deal is not None and deal.tier == TIER_GREAT and round(deal.pct_off) == 70
+    # meme chose avec la mediane de destination (observee) -> jackpot autorise
+    pooled = analyze.evaluate(make_task(), make_offer(60), 200, "historique destination (20 obs.)", cfg)
+    assert pooled.tier == TIER_ERROR
 
 
 HISTORY = "historique route (12 obs.)"

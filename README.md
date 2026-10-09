@@ -17,7 +17,7 @@ Chaque alerte regroupe une route et propose **plusieurs dates** (jusqu'à 5), av
 | 🚨 `jackpot-à-ne-pas-rater` | **Jackpot** : erreur de tarif probable | 60 % et plus (+ mention @toi) |
 | 🛰️ `radar` | Infos techniques du bot (scan bloqué…) | — |
 
-Seuils réglables dans `config.yaml` (`thresholds:`). Tant que le prix « habituel » n'est qu'une de mes estimations (premiers jours), il faut ≥ 40 % pour être alerté.
+Seuils réglables dans `config.yaml` (`thresholds:`). Tant que le prix « habituel » n'est qu'une de mes estimations (premiers jours), il faut ≥ 40 % pour être alerté, et **le niveau jackpot (avec mention @toi) est réservé aux prix habituels réellement observés** : une alerte basée sur une simple estimation plafonne à « gros deal ».
 
 ## 1. Installation (Windows)
 

@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import requests
 
 from flightbot import notify
-from flightbot.analyze import TIER_ERROR, Alt, Deal
+from flightbot.analyze import TIER_ERROR, TIER_GREAT, Alt, Deal
 from flightbot.cli import run_scan, sample_deals
 from flightbot.search import BlockedError, SearchError
 from flightbot.store import Store
@@ -63,7 +63,8 @@ def test_one_alert_per_route_with_several_dates_then_deduped(cfg):
     assert len(rec.deals) == 1
     sent = rec.deals[0]
     assert len(sent) == len({d.task.route for d in sent}) == 5, "une seule alerte par route"
-    assert {d.tier for d in sent if d.task.dest == "BCN"} == {TIER_ERROR}
+    # prix habituel = simple estimation : au mieux "gros deal", jamais jackpot
+    assert {d.tier for d in sent if d.task.dest == "BCN"} == {TIER_GREAT}
     assert all(d.price in (40, 300) for d in sent)  # le prix retenu est le moins cher, pas le 2e
     assert any(d.alternatives for d in sent), "les dates voisines re-scannees doivent devenir des alternatives"
     assert res.sent == sent
