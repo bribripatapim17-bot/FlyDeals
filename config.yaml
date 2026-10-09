@@ -1,0 +1,153 @@
+# =====================================================================
+#  Flight Deals Bot - configuration
+#  (les secrets - webhook, tokens, mot de passe - vont dans .env, JAMAIS ici)
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# Aeroports de depart : tout ce qui est a ~4 h de route de Nancy ET qui a
+# reellement des vols sur Google (teste en vrai : voir README / LISTE.md).
+#   kinds: [short]  -> seulement les destinations court/moyen-courrier
+#                      (petits aeroports : reseau limite, surtout du low-cost)
+# Les temps de trajet sont des estimations (LUX, SXB, BSL, FRA, BRU : sources web).
+# ---------------------------------------------------------------------
+origins:
+  # --- Grands aeroports : toutes les destinations ---
+  LUX: {name: Luxembourg,        country: LU, note: "≈ 1 h 35"}
+  BSL: {name: Bâle-Mulhouse,     country: FR, note: "≈ 2 h 35"}
+  STR: {name: Stuttgart,         country: DE, note: "≈ 2 h 50 (estimé)"}
+  FRA: {name: Francfort,         country: DE, note: "≈ 3 h 05"}
+  CDG: {name: Paris-CDG,         country: FR, note: "≈ 3 h 00 (estimé)"}
+  ORY: {name: Paris-Orly,        country: FR, note: "≈ 3 h 20 (estimé)"}
+  ZRH: {name: Zurich,            country: CH, note: "≈ 3 h 20 (estimé)"}
+  CGN: {name: Cologne-Bonn,      country: DE, note: "≈ 3 h 30 (estimé)"}
+  BRU: {name: Bruxelles,         country: BE, note: "≈ 3 h 30"}
+  LYS: {name: Lyon,              country: FR, note: "≈ 3 h 50 (estimé)"}
+  GVA: {name: Genève,            country: CH, note: "≈ 4 h 00 (estimé)"}
+  DUS: {name: Düsseldorf,        country: DE, note: "≈ 4 h 00 (estimé)"}
+  # --- Petits aeroports : court/moyen-courrier uniquement ---
+  SXB: {name: Strasbourg,        country: FR, kinds: [short], note: "≈ 2 h 00"}
+  FKB: {name: Karlsruhe/Baden-Baden, country: DE, kinds: [short], note: "≈ 2 h 15 (estimé)"}
+  CRL: {name: Bruxelles-Charleroi,   country: BE, kinds: [short], note: "≈ 3 h 25 (estimé)"}
+  BVA: {name: Paris-Beauvais,        country: FR, kinds: [short], note: "≈ 3 h 45 (estimé)"}
+  # Testes : AUCUN vol sur Google, donc non scannes (decommente pour reessayer plus tard) :
+  # ETZ: Metz-Nancy-Lorraine    # ≈ 0 h 45
+  # SCN: Sarrebruck             # ≈ 1 h 20
+  # HHN: Francfort-Hahn         # ≈ 2 h 20
+  # LGG: Liège                  # ≈ 3 h 10
+  # LIL: Lille                  # ≈ 4 h 00
+  # DIJ: Dijon                  # ≈ 2 h 35
+  # RHE: Reims-Champagne        # ≈ 2 h 30
+
+# Canaux d'alerte actifs (les secrets correspondants doivent etre dans .env)
+#   discord_channels : le bot poste chaque niveau dans son salon (recommande, voir `discord:` ci-dessous)
+#   discord_webhook  : un seul salon via un webhook (ancien mode)
+#   discord_dm       : message prive du bot
+#   email
+# `setup-discord` remplace automatiquement discord_webhook par discord_channels une fois les salons crees.
+channels: [discord_webhook]
+
+# Serveur Discord : categorie + un salon par niveau. Les IDs sont remplis AUTOMATIQUEMENT par
+#   python -m flightbot setup-discord      (cree la categorie et les salons, ne touche a rien d'autre)
+# Ce ne sont pas des secrets (le token du bot, lui, reste dans .env).
+discord:
+  category: "✈️ FLYDEALS"
+  channels:
+    good: ""     # 🟢┃bonnes-affaires          (good_pct -> great_pct)
+    great: ""    # 🔥┃gros-deals               (great_pct -> error_pct)
+    error: ""    # 🚨┃jackpot-à-ne-pas-rater   (error_pct et plus)
+    status: ""   # 🛰️┃radar                   (infos techniques du bot)
+
+# Fenetre de dates explorees : chaque visite d'une route tire une date au hasard
+# dans [min_lead_days, horizon_days] ; quand un prix est bon, les dates voisines
+# sont re-scannees pour te proposer plusieurs dates.
+horizon_days: 150
+min_lead_days: 7
+stays:                # durees de sejour testees (jours)
+  short: [3, 4, 5]
+  long: [7, 10, 14]
+
+# Seuils : % sous le prix "habituel" de la route -> 3 niveaux = 3 salons Discord
+thresholds:
+  good_pct: 25        # 🟢 bonnes affaires : de 25 a 42 %
+  great_pct: 42       # 🔥 gros deals      : de 42 a 60 %
+  error_pct: 60       # 🚨 jackpot         : 60 % et plus (erreur de tarif probable)
+  min_saving_short: 40    # economie minimale (EUR) pour alerter - courts trajets
+  min_saving_long: 120    # idem long-courrier
+  estimation_min_pct: 40  # tant que le prix habituel n'est qu'une ESTIMATION (pas d'historique), exige -40 %
+
+filters:
+  max_stops: 2            # escales max par sens (null = pas de limite)
+  max_flight_hours: null  # duree de vol cumulee max par sens (ex: 30)
+
+history:
+  min_samples: 8        # apres N observations d'une route, sa mediane remplace l'estimation
+  dest_min_samples: 15  # sinon: mediane de la destination (toutes origines), des N observations
+  window_days: 60
+
+# Rythme : 60 requetes toutes les heures (≈ 1 400/jour). Une erreur de tarif dure de
+# quelques minutes a quelques heures ; ce qui limite la detection c'est la COUVERTURE
+# (combien de routes on visite), pas l'heure exacte du scan. Des petits runs reguliers
+# couvrent mieux et ressemblent moins a un robot qu'un gros run toutes les 6 h.
+scan:
+  per_run_limit: 60
+  delay_min: 2.0              # pause aleatoire entre requetes (secondes)
+  delay_max: 5.0
+  max_consecutive_failures: 6 # puis arret du run (blocage probable)
+  followups_per_hit: 6        # dates voisines re-scannees quand un bon prix apparait (pas en chaine)
+  max_followups: 24           # plafonne aussi a 1/4 du budget de requetes du run
+  followup_pct: 30            # ecart vs prix habituel qui declenche ce re-scan
+  revisit_long_hours: 12      # une route long-courrier est revisitee ~toutes les 12 h
+  revisit_short_hours: 24     # une route courte ~toutes les 24 h
+
+alerts:
+  realert_after_hours: 24     # meme offre re-alertee seulement apres ce delai...
+  rebound_drop_pct: 10        # ...ou si le prix baisse encore d'au moins X %
+  max_per_run: 8              # nombre max de routes par execution (anti-flood)
+  max_dates: 5                # dates proposees par alerte (meilleure + alternatives)
+  alt_max_over_best_pct: 25   # une date alternative doit couter au plus +25 % de la meilleure
+
+# Destinations. ref_price = prix aller-retour "normal" ESTIME depuis la France (EUR).
+# Estimations grossieres : remplacees par les prix reellement observes apres quelques jours.
+destinations:
+  # --- Europe, Maghreb, proche (court/moyen-courrier) ---
+  - {code: BCN, name: Barcelone,  country: ES, kind: short, ref_price: 130}
+  - {code: MAD, name: Madrid,     country: ES, kind: short, ref_price: 140}
+  - {code: LIS, name: Lisbonne,   country: PT, kind: short, ref_price: 170}
+  - {code: OPO, name: Porto,      country: PT, kind: short, ref_price: 160}
+  - {code: FCO, name: Rome,       country: IT, kind: short, ref_price: 140}
+  - {code: MXP, name: Milan,      country: IT, kind: short, ref_price: 120}
+  - {code: NAP, name: Naples,     country: IT, kind: short, ref_price: 150}
+  - {code: ATH, name: Athènes,    country: GR, kind: short, ref_price: 190}
+  - {code: LGW, name: Londres,    country: GB, kind: short, ref_price: 130}
+  - {code: DUB, name: Dublin,     country: IE, kind: short, ref_price: 150}
+  - {code: PRG, name: Prague,     country: CZ, kind: short, ref_price: 130}
+  - {code: BUD, name: Budapest,   country: HU, kind: short, ref_price: 130}
+  - {code: VIE, name: Vienne,     country: AT, kind: short, ref_price: 140}
+  - {code: CPH, name: Copenhague, country: DK, kind: short, ref_price: 150}
+  - {code: PMI, name: Majorque,   country: ES, kind: short, ref_price: 160}
+  - {code: AGP, name: Malaga,     country: ES, kind: short, ref_price: 170}
+  - {code: IST, name: Istanbul,   country: TR, kind: short, ref_price: 230}
+  - {code: MLA, name: Malte,      country: MT, kind: short, ref_price: 190}
+  - {code: KEF, name: Reykjavik,  country: IS, kind: short, ref_price: 250}
+  - {code: RAK, name: Marrakech,  country: MA, kind: short, ref_price: 170}
+  - {code: AGA, name: Agadir,     country: MA, kind: short, ref_price: 200}
+  - {code: TUN, name: Tunis,      country: TN, kind: short, ref_price: 170}
+  - {code: CAI, name: Le Caire,   country: EG, kind: short, ref_price: 330}
+  # --- Long-courrier ---
+  - {code: DXB, name: Dubaï,          country: AE, kind: long, ref_price: 450}
+  - {code: DSS, name: Dakar,          country: SN, kind: long, ref_price: 480}
+  - {code: JFK, name: New York,       country: US, kind: long, ref_price: 520}
+  - {code: LAX, name: Los Angeles,    country: US, kind: long, ref_price: 700}
+  - {code: MIA, name: Miami,          country: US, kind: long, ref_price: 600}
+  - {code: YUL, name: Montréal,       country: CA, kind: long, ref_price: 500}
+  - {code: CUN, name: Cancún,         country: MX, kind: long, ref_price: 750}
+  - {code: PUJ, name: Punta Cana,     country: DO, kind: long, ref_price: 750}
+  - {code: BKK, name: Bangkok,        country: TH, kind: long, ref_price: 700}
+  - {code: HND, name: Tokyo,          country: JP, kind: long, ref_price: 1000}
+  - {code: HKG, name: Hong Kong,      country: HK, kind: long, ref_price: 900}
+  - {code: SIN, name: Singapour,      country: SG, kind: long, ref_price: 850}
+  - {code: DPS, name: Bali,           country: ID, kind: long, ref_price: 900}
+  - {code: ICN, name: Séoul,          country: KR, kind: long, ref_price: 850}
+  - {code: DEL, name: New Delhi,      country: IN, kind: long, ref_price: 650}
+  - {code: MRU, name: Île Maurice,    country: MU, kind: long, ref_price: 900}
+  - {code: RUN, name: La Réunion,     country: RE, kind: long, ref_price: 850}

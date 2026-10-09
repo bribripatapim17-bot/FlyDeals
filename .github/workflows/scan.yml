@@ -1,0 +1,66 @@
+name: scan-flights
+
+# Quota GitHub gratuit pour un depot PRIVE : 2 000 min/mois. Un run (45 requetes) dure ~4 min :
+# 1 run toutes les 2 h = 360 runs/mois ≈ 1 500 min -> OK. (Depot public = minutes illimitees :
+# tu peux alors passer a "7 * * * *" et 60 requetes.)
+on:
+  schedule:
+    - cron: "17 */2 * * *"   # toutes les 2 h (UTC)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run (aucune alerte envoyee, aucun secret necessaire) : sert a tester si Google laisse passer GitHub"
+        type: boolean
+        default: false
+      limit:
+        description: "Nombre max de requetes Google"
+        default: "45"
+
+concurrency:
+  group: flight-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # `secrets` n'est pas lisible dans un `if` : on passe par une variable
+      HAS_DISCORD_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - run: pip install .
+
+      # Etat (historique des prix, anti-doublon) conserve entre les runs via le cache GitHub
+      - name: Restaurer l'etat
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: flightbot-state-${{ github.run_id }}
+          restore-keys: flightbot-state-
+
+      # Sans secret DISCORD_BOT_TOKEN (et hors dry-run manuel), le scan est simplement saute : pas d'echec rouge.
+      - name: Scanner
+        if: ${{ env.HAS_DISCORD_TOKEN == 'true' || inputs.dry_run == true }}
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          FLIGHTBOT_PROXY: ${{ secrets.FLIGHTBOT_PROXY }}
+        run: python -m flightbot --limit ${{ inputs.limit || '45' }} ${{ inputs.dry_run == true && '--dry-run' || '' }}
+
+      - name: Sauvegarder l'etat
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: flightbot-state-${{ github.run_id }}

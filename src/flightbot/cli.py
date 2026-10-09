@@ -1,0 +1,377 @@
+"""Point d'entree : python -m flightbot [scan|test-notify|list|preview] [options]."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import random
+import sys
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from . import analyze, planner
+from .analyze import TIER_ERROR, TIER_GOOD, TIER_GREAT, Alt, Deal
+from .config import Config, ConfigError, load_config
+from .discord_setup import SetupError, run_setup, use_discord_channels, write_ids
+from .notify import (
+    TIER_STYLE,
+    Notifier,
+    build_notifiers,
+    email_bodies,
+    email_subject,
+    notify_deals,
+    notify_text,
+)
+from .search import BlockedError, GoogleFlightsClient, Leg, Offer, SearchError
+from .store import Store
+
+log = logging.getLogger("flightbot")
+
+BLOCKED_ALERT_COOLDOWN_H = 12
+
+
+@dataclass
+class ScanResult:
+    requests: int = 0
+    failures: int = 0
+    aborted: str | None = None
+    deals: list[Deal] = field(default_factory=list)  # tous les deals detectes (par date)
+    sent: list[Deal] = field(default_factory=list)  # alertes (une par route) notifiees / a notifier
+    observations: list[tuple[planner.Task, Offer, int, float]] = field(default_factory=list)
+
+
+def route_key(task: planner.Task) -> str:
+    return f"{task.origin}-{task.dest}"
+
+
+def _group_by_route(deals: list[Deal]) -> list[list[Deal]]:
+    """Regroupe les deals par route ; dans chaque groupe le moins cher d'abord, groupes tries par interet."""
+    groups: dict[tuple[str, str], list[Deal]] = {}
+    for d in deals:
+        groups.setdefault(d.task.route, []).append(d)
+    for g in groups.values():
+        g.sort(key=lambda d: (d.price, d.task.depart))
+    return sorted(groups.values(), key=lambda g: (-analyze.TIER_RANK[g[0].tier], -g[0].pct_off))
+
+
+def run_scan(
+    cfg: Config,
+    store: Store,
+    client,
+    notifiers: list[Notifier],
+    *,
+    dry_run: bool,
+    limit: int,
+    today: date | None = None,
+    now_fn=time.time,
+    sleep=time.sleep,
+    rng: random.Random | None = None,
+) -> ScanResult:
+    today = today or date.today()
+    rng = rng or random.Random()
+    res = ScanResult()
+    dests = {d.code: d for d in cfg.destinations}
+
+    store.prune(now_fn())
+    queue = deque(planner.pick(cfg, store, limit, today, now_fn(), rng))
+    seen = {t.key for t in queue}
+    followup_keys: set[str] = set()  # taches ajoutees par re-scan : elles n'en declenchent pas d'autres
+    # le re-scan des dates voisines ne doit jamais manger plus d'un quart du budget
+    followups_left = min(cfg.scan.max_followups, limit // 4)
+    consecutive = 0
+    found: dict[str, Deal] = {}
+
+    log.info("scan: %d requete(s) max sur %d routes (%d origines)", limit, len(cfg.routes()), len(cfg.origins))
+    while queue and res.requests < limit:
+        task = queue.popleft()
+        res.requests += 1
+        try:
+            offers = client.search(task.origin, task.dest, task.depart, task.ret)
+        except BlockedError as exc:
+            res.failures += 1
+            res.aborted = f"Google bloque les requetes: {exc}"
+            break
+        except SearchError as exc:
+            res.failures += 1
+            consecutive += 1
+            log.warning("echec %s", exc)
+            if consecutive >= cfg.scan.max_consecutive_failures:
+                res.aborted = f"{consecutive} echecs consecutifs (derniere erreur: {exc})"
+                break
+            sleep(rng.uniform(cfg.scan.delay_min, cfg.scan.delay_max))
+            continue
+        consecutive = 0
+
+        now = now_fn()
+        best = analyze.cheapest(offers, cfg.filters)
+        if best is not None:
+            dest = dests[task.dest]
+            ref, source = analyze.reference_price(store, task, dest, cfg, now)
+            pct = analyze.discount_pct(best.price, ref)
+            res.observations.append((task, best, ref, pct))
+            deal = analyze.evaluate(task, best, ref, source, cfg)
+            log.info(
+                "%s>%s %s->%s : %d EUR (ref %d, %+.0f%%)%s",
+                task.origin, task.dest, task.depart, task.ret, best.price, ref, -pct,
+                f"  <-- {deal.tier.upper()}" if deal else "",
+            )
+            if deal:
+                found[task.key] = deal
+            if task.key not in followup_keys and pct >= cfg.scan.followup_pct and followups_left > 0:
+                new = [
+                    n
+                    for n in planner.neighbors(cfg, task, today, cfg.scan.followups_per_hit)
+                    if n.key not in seen
+                ][:followups_left]
+                for n in reversed(new):
+                    queue.appendleft(n)
+                    seen.add(n.key)
+                    followup_keys.add(n.key)
+                followups_left -= len(new)
+        store.record_scan(
+            task.origin, task.dest, best.price if best else None, now,
+            record_price=task.key not in followup_keys,  # echantillon aleatoire seulement (voir Store.record_scan)
+        )
+        if queue and res.requests < limit:
+            sleep(rng.uniform(cfg.scan.delay_min, cfg.scan.delay_max))
+
+    now = now_fn()
+    res.deals = sorted(found.values(), key=lambda d: (-analyze.TIER_RANK[d.tier], -d.pct_off))
+    # Anti-doublon PAR ROUTE (les dates visitees sont aleatoires : une erreur de tarif qui dure serait
+    # sinon re-annoncee a chaque visite sur une autre date).
+    groups = [
+        g
+        for g in _group_by_route(res.deals)
+        if store.should_alert(
+            route_key(g[0].task), g[0].price, now, cfg.alerts.realert_after_hours, cfg.alerts.rebound_drop_pct
+        )
+    ]
+    selected = groups[: cfg.alerts.max_per_run]
+    if len(groups) > len(selected):
+        log.info("%d autre(s) route(s) non envoyee(s) (plafond max_per_run)", len(groups) - len(selected))
+
+    seen_offers = [(t, o) for t, o, _, _ in res.observations]
+    to_send = [analyze.with_alternatives(g[0], seen_offers, cfg) for g in selected]
+
+    if to_send and not dry_run:
+        if notify_deals(notifiers, to_send, cfg) > 0:
+            for g in selected:
+                store.mark_alerted(route_key(g[0].task), g[0].price, now)
+            res.sent = to_send
+        else:
+            log.error("aucun canal n'a pu envoyer l'alerte : elle sera retentee au prochain run")
+    elif to_send:
+        res.sent = to_send  # dry-run: "ce qui serait envoye"
+
+    if res.aborted:
+        log.error("scan interrompu: %s", res.aborted)
+        last = store.get_meta("blocked_alert_ts")
+        if not dry_run and notifiers and (last is None or now - float(last) > BLOCKED_ALERT_COOLDOWN_H * 3600):
+            if notify_text(notifiers, f"⚠️ **Flight Deals** : scan interrompu — {res.aborted}"):
+                store.set_meta("blocked_alert_ts", str(now))
+    return res
+
+
+def print_summary(res: ScanResult, cfg: Config, dry_run: bool) -> None:
+    print()
+    print(f"=== Resume : {res.requests} requete(s), {res.failures} echec(s), {len(res.deals)} date(s) en deal ===")
+    if res.observations:
+        print("Meilleurs ecarts observes (vs prix habituel) :")
+        for task, offer, ref, pct in sorted(res.observations, key=lambda x: -x[3])[:10]:
+            print(
+                f"  {task.origin}->{task.dest} {task.depart:%d/%m}-{task.ret:%d/%m} : {offer.price:>5} EUR "
+                f"(habituel {ref}, {-pct:+.0f}%) {', '.join(offer.airlines)} {offer.route}"
+            )
+    for d in res.sent:
+        emoji, label, _ = TIER_STYLE[d.tier]
+        dates = 1 + len(d.alternatives)
+        print(
+            f"  {emoji} {label}: {cfg.origin_name(d.task.origin)} -> {cfg.dest_name(d.task.dest)} "
+            f"des {d.price} EUR (-{d.pct_off:.0f}%), {dates} date(s)"
+        )
+    if dry_run and res.sent:
+        print(f"[dry-run] {len(res.sent)} alerte(s) auraient ete envoyees.")
+
+
+def sample_deals(cfg: Config) -> list[Deal]:
+    """Offres FICTIVES (jamais de vraies recherches) pour tester la mise en forme."""
+    origins = list(cfg.origins)
+    o1, o2 = origins[0], origins[1] if len(origins) > 1 else origins[0]
+    d0 = date.today() + timedelta(days=45)
+
+    hkg = planner.Task(o1, "HKG", d0, d0 + timedelta(days=14), "long")
+    hkg_deal = Deal(
+        task=hkg, offer=Offer(189, ("Cathay Pacific",), (Leg(o1, "HKG", 745),)),
+        ref=900, ref_source="estimation", pct_off=79.0, saving=711, tier=TIER_ERROR,
+        alternatives=(
+            Alt(d0 + timedelta(days=2), d0 + timedelta(days=16), 205, ("Cathay Pacific",), 0),
+            Alt(d0 + timedelta(days=7), d0 + timedelta(days=21), 219, ("Qatar Airways",), 1),
+            Alt(d0 - timedelta(days=5), d0 + timedelta(days=9), 241, ("Turkish Airlines",), 1),
+        ),
+        sample=True,
+    )
+    d1 = date.today() + timedelta(days=30)
+    bcn = planner.Task(o2, "BCN", d1, d1 + timedelta(days=3), "short")
+    bcn_deal = Deal(
+        task=bcn, offer=Offer(89, ("Vueling",), (Leg(o2, "BCN", 95),)),
+        ref=140, ref_source="historique route (24 obs.)", pct_off=36.0, saving=51, tier=TIER_GOOD,
+        alternatives=(Alt(d1 + timedelta(days=7), d1 + timedelta(days=10), 94, ("Vueling",), 0),),
+        sample=True,
+    )
+    d2 = date.today() + timedelta(days=60)
+    dxb = planner.Task(o2, "DXB", d2, d2 + timedelta(days=10), "long")
+    dxb_deal = Deal(
+        task=dxb, offer=Offer(249, ("Emirates",), (Leg(o2, "DXB", 400),)),
+        ref=480, ref_source="historique route (31 obs.)", pct_off=48.0, saving=231, tier=TIER_GREAT,
+        alternatives=(
+            Alt(d2 + timedelta(days=3), d2 + timedelta(days=13), 262, ("Emirates",), 0),
+            Alt(d2 - timedelta(days=4), d2 + timedelta(days=6), 279, ("Turkish Airlines",), 1),
+        ),
+        sample=True,
+    )
+    return [hkg_deal, dxb_deal, bcn_deal]
+
+
+def cmd_setup_discord(cfg: Config, config_path: str, guild_id: str | None, dry_run: bool) -> int:
+    token = os.environ.get("DISCORD_BOT_TOKEN")
+    if not token:
+        print("DISCORD_BOT_TOKEN manquant dans .env", file=sys.stderr)
+        return 2
+    try:
+        guild_name, ids = run_setup(cfg, token, guild_id, dry_run)
+    except SetupError as exc:
+        print(f"[setup-discord] {exc}", file=sys.stderr)
+        return 1
+    print(f"Serveur : {guild_name}\nCatégorie : {cfg.discord.category}")
+    for slot, cid in ids.items():
+        print(f"  {slot:7} -> {cid}")
+    if dry_run:
+        print("[dry-run] rien n'a été créé ni écrit.")
+        return 0
+    write_ids(config_path, ids)
+    switched = use_discord_channels(config_path)
+    print(f"IDs écrits dans {config_path}" + (" ; canal d'alerte basculé sur discord_channels." if switched else "."))
+    return 0
+
+
+def cmd_test_notify(cfg: Config, channels: list[str] | None) -> int:
+    notifiers, problems = build_notifiers(channels or cfg.channels, os.environ, cfg.discord.channels)
+    for p in problems:
+        print(f"[config] {p}")
+    if not notifiers:
+        print("Aucun canal utilisable : renseigne .env (voir .env.example).")
+        return 2
+    deals = sample_deals(cfg)
+    code = 0
+    for n in notifiers:
+        try:
+            n.send_text("🧪 Test Flight Deals : ce canal fonctionne. Les exemples qui suivent sont FICTIFS.")
+            n.send_deals(deals, cfg)
+            print(f"[ok] {n.name}")
+        except Exception as exc:
+            print(f"[ECHEC] {n.name}: {exc}")
+            code = 1
+    return code
+
+
+def cmd_preview(cfg: Config, out_dir: str) -> int:
+    """Ecrit un apercu HTML de l'email (offres fictives) pour juger le design sans rien envoyer."""
+    deals = sample_deals(cfg)
+    text, body = email_bodies(deals, cfg)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "email.html").write_text(body, encoding="utf-8")
+    (out / "email.txt").write_text(f"Sujet : {email_subject(deals, cfg)}\n\n{text}", encoding="utf-8")
+    print(f"Apercu ecrit dans {out / 'email.html'}")
+    return 0
+
+
+def cmd_list(cfg: Config) -> int:
+    """Liste (en Markdown) les aeroports de depart et toutes les destinations explorees."""
+    routes = cfg.routes()
+    print("# Aéroports de départ et destinations\n")
+    print(f"**{len(cfg.origins)} aéroports de départ × {len(cfg.destinations)} destinations = {len(routes)} routes explorées**\n")
+    print("## Départs\n")
+    print("| Code | Aéroport | Destinations explorées | Trajet depuis Nancy |")
+    print("|---|---|---|---|")
+    for code, name in cfg.origins.items():
+        kinds = cfg.origin_kinds.get(code, ("short", "long"))
+        scope = "toutes" if set(kinds) == {"short", "long"} else ("court/moyen-courrier" if kinds == ("short",) else "long-courrier")
+        print(f"| {code} | {name} | {scope} | {cfg.origin_note.get(code, '')} |")
+    for kind, title in (("short", "Europe, Maghreb et proche (court/moyen-courrier)"), ("long", "Long-courrier")):
+        items = [d for d in cfg.destinations if d.kind == kind]
+        print(f"\n## {title} — {len(items)} destinations\n")
+        print("| Code | Ville | Prix habituel estimé (A/R) |")
+        print("|---|---|---|")
+        for d in items:
+            print(f"| {d.code} | {d.name} | ~{d.ref_price} € |")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    load_dotenv(Path.cwd() / ".env")
+
+    ap = argparse.ArgumentParser(prog="flightbot", description="Chasse aux vols pas chers et erreurs de tarif.")
+    ap.add_argument("command", nargs="?", default="scan",
+                    choices=["scan", "test-notify", "list", "preview", "setup-discord"])
+    ap.add_argument("--guild-id", help="pour setup-discord : ID du serveur (si le bot est sur plusieurs)")
+    ap.add_argument("--config", default=os.environ.get("FLIGHTBOT_CONFIG", "config.yaml"))
+    ap.add_argument("--db", default=os.environ.get("FLIGHTBOT_DB", "state/flights.db"))
+    ap.add_argument("--limit", type=int, help="nombre max de requetes Google (defaut: scan.per_run_limit)")
+    ap.add_argument("--dry-run", action="store_true", help="n'envoie aucune alerte, affiche ce qui serait envoye")
+    ap.add_argument("--channel", action="append", choices=["discord_channels", "discord_webhook", "discord_dm", "email"],
+                    help="pour test-notify : limite a ce(s) canal(aux)")
+    ap.add_argument("--out", default="preview", help="pour preview : dossier de sortie")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args(argv)
+
+    # Les libs tierces (primp...) sont bavardes en INFO : on ne garde que flightbot, sauf avec -v.
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    logging.getLogger("flightbot").setLevel(logging.DEBUG if args.verbose else logging.INFO)
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as exc:
+        print(f"Erreur de configuration: {exc}", file=sys.stderr)
+        return 2
+
+    if args.command == "test-notify":
+        return cmd_test_notify(cfg, args.channel)
+    if args.command == "list":
+        return cmd_list(cfg)
+    if args.command == "preview":
+        return cmd_preview(cfg, args.out)
+    if args.command == "setup-discord":
+        return cmd_setup_discord(cfg, args.config, args.guild_id, args.dry_run)
+
+    notifiers, problems = build_notifiers(cfg.channels, os.environ, cfg.discord.channels)
+    for p in problems:
+        log.warning("canal ignore - %s", p)
+    if not notifiers and not args.dry_run:
+        print("Aucun canal d'alerte utilisable (voir .env.example). Utilise --dry-run pour tester sans alerte.", file=sys.stderr)
+        return 2
+
+    store = Store(args.db)
+    client = GoogleFlightsClient(proxy=os.environ.get("FLIGHTBOT_PROXY"))
+    try:
+        res = run_scan(
+            cfg, store, client, notifiers,
+            dry_run=args.dry_run,
+            limit=args.limit or cfg.scan.per_run_limit,
+        )
+    finally:
+        store.close()
+    print_summary(res, cfg, args.dry_run)
+    return 0

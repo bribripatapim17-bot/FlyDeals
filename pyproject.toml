@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flightbot"
+version = "0.1.0"
+description = "Chasse aux vols pas chers / erreurs de tarif (Google Flights) avec alertes Discord et email"
+requires-python = ">=3.10"
+dependencies = [
+    "fast-flights==3.1.0",   # uniquement pour construire les requetes Google Flights
+    "typing_extensions",      # dependance oubliee par fast-flights 3.1.0
+    "primp",
+    "selectolax",
+    "requests",
+    "pyyaml",
+    "python-dotenv",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
