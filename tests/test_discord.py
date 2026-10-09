@@ -32,10 +32,11 @@ class Resp:
 class FakeDiscord:
     """Mini serveur Discord en memoire (guildes, salons) branche sur requests.request."""
 
-    def __init__(self, guilds=None, channels=None, deny_create=False):
+    def __init__(self, guilds=None, channels=None, deny_create=False, deny_delete_ids=()):
         self.guilds = guilds if guilds is not None else [{"id": "G1", "name": "Mon serveur"}]
         self.channels = list(channels or [])
         self.deny_create = deny_create
+        self.deny_delete_ids = set(deny_delete_ids)
         self.calls = []
         self._next = 1000
 
@@ -63,10 +64,17 @@ class FakeDiscord:
             chan = next(c for c in self.channels if c["id"] == cid)
             chan.update(json)
             return Resp(200, chan)
+        if method == "DELETE" and path.startswith("/channels/"):
+            cid = path.split("/")[2]
+            if cid in self.deny_delete_ids:
+                return Resp(403, {"code": 50013})
+            chan = next(c for c in self.channels if c["id"] == cid)
+            self.channels.remove(chan)
+            return Resp(200, chan)
         return Resp(404, {})
 
     def mutations(self):
-        return [c for c in self.calls if c[0] in ("POST", "PATCH")]
+        return [c for c in self.calls if c[0] in ("POST", "PATCH", "DELETE")]
 
 
 @pytest.fixture

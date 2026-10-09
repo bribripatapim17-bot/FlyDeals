@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from . import analyze, planner
 from .analyze import TIER_ERROR, TIER_GOOD, TIER_GREAT, Alt, Deal
 from .config import Config, ConfigError, load_config
+from .discord_cleanup import CleanupPlan, run_cleanup
 from .discord_setup import SetupError, run_setup, use_discord_channels, write_ids
 from .notify import (
     TIER_STYLE,
@@ -260,6 +261,59 @@ def cmd_setup_discord(cfg: Config, config_path: str, guild_id: str | None, dry_r
     return 0
 
 
+def _print_plan(plan: CleanupPlan) -> None:
+    if plan.targets:
+        print(f"\n{len(plan.targets)} élément(s) visé(s) :")
+        for t in plan.targets:
+            where = f"  [catégorie : {t.category}]" if t.kind == "salon" else ""
+            print(f"  - {'📁' if t.kind == 'categorie' else '#'} {t.name}{where}")
+    else:
+        print("\nAucun salon ne correspond.")
+    if plan.protected:
+        print(f"\n{len(plan.protected)} salon(s) correspondent mais sont PROTÉGÉS (FlyDeals / archives), ils ne seront pas touchés :")
+        for t in plan.protected:
+            print(f"  - {t.name}")
+
+
+def cmd_delete_channels(cfg: Config, args) -> int:
+    token = os.environ.get("DISCORD_BOT_TOKEN")
+    if not token:
+        print("DISCORD_BOT_TOKEN manquant dans .env", file=sys.stderr)
+        return 2
+    if args.yes and not sys.stdin.isatty():
+        print("--yes exige un vrai terminal interactif : lance cette commande toi-même dans ton terminal.", file=sys.stderr)
+        return 2
+
+    def confirm(plan: CleanupPlan) -> bool:
+        _print_plan(plan)
+        n = len(plan.targets)
+        print("\n⚠️  La suppression est DÉFINITIVE : les messages de ces salons seront perdus, sans retour possible.")
+        return input(f"Pour confirmer, tape exactement « SUPPRIMER {n} » (autre chose = annuler) : ").strip() == f"SUPPRIMER {n}"
+
+    try:
+        guild_name, result = run_cleanup(
+            cfg, token, args.guild_id, args.match or [], args.category or [], args.empty_categories,
+            confirm if args.yes else None,
+        )
+    except SetupError as exc:
+        print(f"[delete-channels] {exc}", file=sys.stderr)
+        return 1
+
+    print(f"\nServeur : {guild_name}")
+    if not result.executed:
+        if not args.yes:
+            _print_plan(result.plan)
+            if result.plan.targets:
+                print("\nSimulation : rien n'a été supprimé. Pour supprimer, relance la même commande avec --yes.")
+        elif result.plan.targets:
+            print("Annulé : rien n'a été supprimé.")
+        return 0
+    print(f"Supprimés : {len(result.deleted)}")
+    for target, reason in result.failed:
+        print(f"  échec : {target.name} -> {reason}")
+    return 1 if result.failed else 0
+
+
 def cmd_test_notify(cfg: Config, channels: list[str] | None) -> int:
     notifiers, problems = build_notifiers(channels or cfg.channels, os.environ, cfg.discord.channels)
     for p in problems:
@@ -322,8 +376,16 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="flightbot", description="Chasse aux vols pas chers et erreurs de tarif.")
     ap.add_argument("command", nargs="?", default="scan",
-                    choices=["scan", "test-notify", "list", "preview", "setup-discord"])
-    ap.add_argument("--guild-id", help="pour setup-discord : ID du serveur (si le bot est sur plusieurs)")
+                    choices=["scan", "test-notify", "list", "preview", "setup-discord", "delete-channels"])
+    ap.add_argument("--guild-id", help="pour setup-discord / delete-channels : ID du serveur (si le bot est sur plusieurs)")
+    ap.add_argument("--match", action="append", metavar="TEXTE",
+                    help="pour delete-channels : salons dont le nom contient TEXTE (répétable, ≥ 3 caractères)")
+    ap.add_argument("--category", action="append", metavar="TEXTE",
+                    help="pour delete-channels : tous les salons des catégories dont le nom contient TEXTE (répétable)")
+    ap.add_argument("--empty-categories", action="store_true",
+                    help="pour delete-channels : supprime aussi les catégories qui se retrouvent vides")
+    ap.add_argument("--yes", action="store_true",
+                    help="pour delete-channels : supprime pour de vrai (terminal interactif + confirmation tapée)")
     ap.add_argument("--config", default=os.environ.get("FLIGHTBOT_CONFIG", "config.yaml"))
     ap.add_argument("--db", default=os.environ.get("FLIGHTBOT_DB", "state/flights.db"))
     ap.add_argument("--limit", type=int, help="nombre max de requetes Google (defaut: scan.per_run_limit)")
@@ -355,6 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_preview(cfg, args.out)
     if args.command == "setup-discord":
         return cmd_setup_discord(cfg, args.config, args.guild_id, args.dry_run)
+    if args.command == "delete-channels":
+        return cmd_delete_channels(cfg, args)
 
     notifiers, problems = build_notifiers(cfg.channels, os.environ, cfg.discord.channels)
     for p in problems:

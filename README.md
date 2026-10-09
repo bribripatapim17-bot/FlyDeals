@@ -44,6 +44,17 @@ Test sans rien envoyer (vraies requêtes Google, aucune alerte) :
 3. Relance la même commande : elle **crée la catégorie `✈️ FLYDEALS` avec les 4 salons** (sans toucher au reste du serveur), écrit leurs IDs dans `config.yaml` et bascule l'envoi sur ces salons. Elle est relançable sans risque (pas de doublons ; `--dry-run` pour voir sans créer).
 4. Teste : `.\.venv\Scripts\python -m flightbot test-notify` envoie 3 offres **FICTIVES** (une par niveau, marquées « 🧪 EXEMPLE FICTIF »).
 
+**Faire le ménage sur le serveur** (à lancer toi-même, dans ton terminal) :
+
+```powershell
+# 1. Simulation (ne fait que lire) : montre ce qui serait supprimé
+.\.venv\Scripts\python -m flightbot delete-channels --match nike --match fnac --empty-categories
+# 2. Pour supprimer pour de vrai : même commande + --yes, puis tape « SUPPRIMER <nombre> » quand on te le demande
+.\.venv\Scripts\python -m flightbot delete-channels --match nike --match fnac --empty-categories --yes
+```
+
+`--match <texte>` vise les salons dont le nom contient le texte (≥ 3 caractères, sans tenir compte des accents ni des emojis), `--category <texte>` vise tous les salons d'une catégorie, `--empty-categories` supprime aussi les catégories qui se retrouvent vides. Garde-fous : simulation par défaut, `--yes` exige un vrai terminal et la phrase tapée à la main, et les salons FlyDeals et la catégorie d'archives sont **intouchables**. La suppression est définitive (messages perdus).
+
 Autres canaux possibles (`channels:` dans `config.yaml`) : `discord_webhook` (un seul salon via un webhook), `discord_dm` (MP du bot), `email` (Gmail : `SMTP_USER`, `SMTP_APP_PASSWORD` = *mot de passe d'application* Google, `EMAIL_TO`). Un canal dont les secrets manquent est ignoré avec un avertissement.
 
 ```powershell

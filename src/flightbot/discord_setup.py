@@ -93,9 +93,8 @@ def _check(resp: requests.Response, what: str) -> dict | list:
     return resp.json()
 
 
-def run_setup(cfg: Config, token: str, guild_id: str | None = None, dry_run: bool = False) -> tuple[str, dict[str, str]]:
-    """Cree/retrouve la categorie et les salons. Renvoie (nom du serveur, {slot: id})."""
-    api = DiscordAPI(token)
+def pick_guild(api: DiscordAPI, guild_id: str | None = None) -> dict:
+    """Le serveur sur lequel travailler (le seul où est le bot, ou celui de --guild-id)."""
     me = api.request("GET", "/users/@me")
     if not me.ok:
         raise SetupError(f"token refuse par Discord (HTTP {me.status_code})")
@@ -111,7 +110,13 @@ def run_setup(cfg: Config, token: str, guild_id: str | None = None, dry_run: boo
     if len(guilds) > 1:
         listing = ", ".join(f"{g['name']} ({g['id']})" for g in guilds)
         raise SetupError(f"Le bot est sur plusieurs serveurs : {listing}. Relance avec --guild-id <ID>.")
-    guild = guilds[0]
+    return guilds[0]
+
+
+def run_setup(cfg: Config, token: str, guild_id: str | None = None, dry_run: bool = False) -> tuple[str, dict[str, str]]:
+    """Cree/retrouve la categorie et les salons. Renvoie (nom du serveur, {slot: id})."""
+    api = DiscordAPI(token)
+    guild = pick_guild(api, guild_id)
     gid = guild["id"]
 
     existing = _check(api.request("GET", f"/guilds/{gid}/channels"), "lecture des salons")
