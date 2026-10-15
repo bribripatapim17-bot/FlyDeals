@@ -1,5 +1,5 @@
 /* FlyDeals — service worker : appli hors ligne + notifications push. */
-const VERSION = "flydeals-v2";
+const VERSION = "flydeals-v3";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

@@ -252,6 +252,93 @@ function syncMenus() {
   });
 }
 
+// ---------------------------------------------------------------- preferences de notification
+const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [] };
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem("flydeals-prefs") || "null");
+    if (p && Array.isArray(p.tiers)) return { ...DEFAULT_PREFS, ...p };
+  } catch (_) { /* rien */ }
+  return { ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers] };
+}
+function savePrefs() {
+  try {
+    localStorage.setItem("flydeals-prefs", JSON.stringify({ ...state.prefs, dirty: state.prefsDirty }));
+  } catch (_) { /* rien */ }
+}
+/** Ce qui part dans le code d'abonnement (une liste vide = tout). */
+function prefsForCode() {
+  const p = state.prefs;
+  return { tiers: [...p.tiers], dests: p.allDests ? [] : [...p.dests], origins: p.allOrigins ? [] : [...p.origins] };
+}
+function switchRow(color, title, sub, attrs, checked) {
+  return `<label class="row switch-row">
+    ${color ? `<span class="dot big" style="background:${color}"></span>` : ""}
+    <span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span>
+    <input type="checkbox" class="switch" role="switch" ${attrs} ${checked ? "checked" : ""}>
+  </label>`;
+}
+function chipsBlock(label, items, selected, attr) {
+  return `<p class="chips-label">${label}</p><div class="chips">${items
+    .map(([code, name]) => `<button type="button" class="chip" ${attr}="${esc(code)}" aria-pressed="${selected.includes(code)}">${esc(name)}</button>`)
+    .join("")}</div>`;
+}
+function renderPrefs() {
+  const p = state.prefs;
+  const t = state.meta?.thresholds || { good: 25, great: 42, error: 60 };
+  $("#pref-tiers").innerHTML =
+    switchRow("var(--red)", "Jackpots", `${t.error} % et plus sous l'habituel`, 'data-tier="error"', p.tiers.includes("error")) +
+    switchRow("var(--orange)", "Gros deals", `${t.great} à ${t.error} %`, 'data-tier="great"', p.tiers.includes("great")) +
+    switchRow("var(--green)", "Bonnes affaires", `${t.good} à ${t.great} %`, 'data-tier="good"', p.tiers.includes("good"));
+
+  const dests = Object.entries(state.meta?.destinations || {});
+  const short = dests.filter(([, d]) => d.kind === "short").map(([c, d]) => [c, `${d.name} ${flag(d.country)}`]);
+  const long = dests.filter(([, d]) => d.kind === "long").map(([c, d]) => [c, `${d.name} ${flag(d.country)}`]);
+  const nDest = p.dests.length;
+  $("#pref-dests").innerHTML =
+    switchRow("", "Toutes les destinations", p.allDests ? "" : nDest ? `${nDest} choisie${nDest > 1 ? "s" : ""}` : "Aucune choisie = toutes", 'data-all="dests"', p.allDests) +
+    (p.allDests ? "" : chipsBlock("Europe et proche", short, p.dests, "data-dest") + chipsBlock("Long-courrier", long, p.dests, "data-dest"));
+
+  const origins = Object.entries(state.meta?.origins || {}).map(([c, o]) => [c, o.name]);
+  const nOrig = p.origins.length;
+  $("#pref-origins").innerHTML =
+    switchRow("", "Tous les départs", p.allOrigins ? "" : nOrig ? `${nOrig} choisi${nOrig > 1 ? "s" : ""}` : "Aucun choisi = tous", 'data-all="origins"', p.allOrigins) +
+    (p.allOrigins ? "" : chipsBlock("Aéroports", origins, p.origins, "data-origin"));
+}
+function onPrefsChange() {
+  state.prefsDirty = true;
+  savePrefs();
+  renderPrefs();
+  renderNotif();
+}
+function bindPrefs() {
+  $("#pref-tiers").addEventListener("change", (e) => {
+    const tier = e.target.dataset.tier;
+    if (!tier) return;
+    const set = new Set(state.prefs.tiers);
+    e.target.checked ? set.add(tier) : set.delete(tier);
+    state.prefs.tiers = ["good", "great", "error"].filter((x) => set.has(x));
+    onPrefsChange();
+  });
+  for (const [box, key, all] of [["#pref-dests", "dests", "allDests"], ["#pref-origins", "origins", "allOrigins"]]) {
+    $(box).addEventListener("change", (e) => {
+      if (e.target.dataset.all) {
+        state.prefs[all] = e.target.checked;
+        onPrefsChange();
+      }
+    });
+    $(box).addEventListener("click", (e) => {
+      const chip = e.target.closest(".chip");
+      if (!chip) return;
+      const code = chip.dataset.dest || chip.dataset.origin;
+      const list = new Set(state.prefs[key]);
+      list.has(code) ? list.delete(code) : list.add(code);
+      state.prefs[key] = [...list].sort();
+      onPrefsChange();
+    });
+  }
+}
+
 function renderAll() {
   renderStatus();
   fillOrigins($("#from"), state.from);
@@ -262,6 +349,7 @@ function renderAll() {
   renderDeals();
   renderLive();
   renderCalibration();
+  renderPrefs();
   renderNotif();
   syncMenus();
   focusHash();
@@ -349,8 +437,12 @@ async function renderNotif() {
   }
   const reg = await swRegistration();
   if (!reg) {
-    box.innerHTML = notifState("Notifications", "Indisponibles");
-    foot.textContent = "Le moteur de l'appli n'a pas démarré. Ferme complètement FlyDeals et rouvre-le.";
+    box.innerHTML = notifState("Notifications", "Démarrage…");
+    foot.textContent = "Le moteur de l'appli démarre (première ouverture). Si ça dure, ferme complètement FlyDeals et rouvre-le.";
+    if (!renderNotif._waiting && "serviceWorker" in navigator) {
+      renderNotif._waiting = true;  // se met a jour tout seul des que le moteur est pret
+      navigator.serviceWorker.ready.then(() => { renderNotif._waiting = false; renderNotif(); });
+    }
     return;
   }
   const sub = await reg.pushManager.getSubscription();
@@ -364,8 +456,9 @@ async function renderNotif() {
     $("#notif-on").addEventListener("click", () => subscribe(key));
     return;
   }
-  const code = JSON.stringify(sub.toJSON());
+  const code = JSON.stringify({ ...sub.toJSON(), prefs: prefsForCode() });
   box.innerHTML = notifState("Notifications", "Activées", "var(--green)") + `
+    ${state.prefsDirty ? `<p class="note-inline">Tes choix ont changé : recopie ton code dans GitHub pour qu'ils comptent.</p>` : ""}
     <ol class="steps">
       <li>Touche <b>Copier mon code</b>.</li>
       <li>Ouvre <a href="${REPO_ENV_SECRETS}" target="_blank" rel="noopener">GitHub → Environments</a> → <b>DISCORD_BOT_TOKEN</b>.</li>
@@ -374,11 +467,16 @@ async function renderNotif() {
     <textarea class="sub-code" id="notif-code" readonly>${esc(code)}</textarea>
     <div class="row"><button class="row-action" id="notif-copy" type="button">Copier mon code</button></div>
     <div class="row"><button class="row-action" id="notif-test" type="button">Tester sur ce téléphone</button></div>`;
-  foot.textContent = "Étape à faire une seule fois : le bot doit connaître ton appareil. Plusieurs appareils : mets les codes dans une liste [code1, code2].";
+  foot.textContent = "Le bot doit connaître ton appareil et tes choix : recopie le code après chaque changement de choix (le secret WEBPUSH_SUBSCRIPTIONS se remplace avec le crayon). Plusieurs appareils : [code1, code2].";
   $("#notif-copy").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(code);
       toast("Code copié");
+      if (state.prefsDirty) {
+        state.prefsDirty = false;
+        savePrefs();
+        renderNotif();
+      }
     } catch (_) {
       const area = $("#notif-code");
       area.focus();
@@ -434,7 +532,11 @@ function bind() {
 }
 
 restore();
+state.prefs = loadPrefs();
+state.prefsDirty = Boolean(state.prefs.dirty);
+delete state.prefs.dirty;
 bind();
+bindPrefs();
 syncMenus();
 {
   const v = new URLSearchParams(location.search).get("view");  // ex : ?view=live (raccourcis, captures)

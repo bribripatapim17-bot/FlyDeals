@@ -92,7 +92,8 @@ SUB = {"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": "P", "au
 
 
 def test_parse_subscriptions_accepts_one_or_many_and_skips_junk():
-    assert webpush.parse_subscriptions(json.dumps(SUB)) == [{"endpoint": SUB["endpoint"], "keys": SUB["keys"]}]
+    no_prefs = {"tiers": None, "dests": [], "origins": []}
+    assert webpush.parse_subscriptions(json.dumps(SUB)) == [{"endpoint": SUB["endpoint"], "keys": SUB["keys"], "prefs": no_prefs}]
     many = webpush.parse_subscriptions(json.dumps([SUB, {"endpoint": "http://insecure"}, {"nope": 1}, SUB]))
     assert len(many) == 2
     assert webpush.parse_subscriptions("") == []
@@ -126,7 +127,7 @@ def payloads(sender):
 
 def test_one_notification_per_deal_with_link_and_urgency(cfg):
     sender = FakeSender()
-    notifier(cfg, sender).send_deals([big_deal(cfg), make_deal_for_tier(cfg, TIER_GOOD)], cfg)
+    notifier(cfg, sender, min_tier="good").send_deals([big_deal(cfg), make_deal_for_tier(cfg, TIER_GOOD)], cfg)
     p = payloads(sender)
     assert len(p) == 2 and p[0]["title"].startswith("🚨") and "dès 189 €" in p[0]["title"]
     assert p[0]["url"] == f"{cfg.webpush.site_url}/#LYS-HKG" and "2 dates" in p[0]["body"]
@@ -171,6 +172,49 @@ def test_build_notifiers_webpush(cfg):
         ["webpush"], {"VAPID_PRIVATE_KEY": "k", "WEBPUSH_SUBSCRIPTIONS": json.dumps(SUB)}, None, cfg.webpush
     )
     assert [n.name for n in ns] == ["webpush"] and not problems
+
+
+# --- preferences choisies dans l'appli ---------------------------------------------------
+def test_prefs_are_parsed_and_sanitized():
+    raw = {**SUB, "prefs": {"tiers": ["error", "great", "bidon"], "dests": ["lis", "BKK", "trop-long", 3], "origins": "pas une liste"}}
+    sub = webpush.parse_subscriptions(json.dumps(raw))[0]
+    assert sub["prefs"] == {"tiers": ["great", "error"], "dests": ["BKK", "LIS"], "origins": []}
+
+
+def test_device_prefs_filter_tiers_destinations_and_origins(cfg):
+    jack, good = big_deal(cfg), make_deal_for_tier(cfg, TIER_GOOD)  # LYS>HKG jackpot, LYS>BCN bonne affaire
+    s = cfg.webpush
+    s.min_tier = "good"
+    only_big = {**SUB, "prefs": {"tiers": ["great", "error"], "dests": [], "origins": []}}
+    assert webpush.wants(only_big, jack, s) and not webpush.wants(only_big, good, s)
+    only_bcn = {**SUB, "prefs": {"tiers": None, "dests": ["BCN"], "origins": []}}
+    assert webpush.wants(only_bcn, good, s) and not webpush.wants(only_bcn, jack, s)
+    only_fra = {**SUB, "prefs": {"tiers": None, "dests": [], "origins": ["FRA"]}}
+    assert not webpush.wants(only_fra, good, s)
+    nothing = {**SUB, "prefs": {"tiers": [], "dests": [], "origins": []}}
+    assert not webpush.wants(nothing, jack, s)
+    # sans preferences : regle par defaut de config.yaml
+    s.min_tier = "great"
+    assert webpush.wants(SUB, jack, s) and not webpush.wants(SUB, good, s)
+
+
+def test_each_device_gets_only_what_it_asked_for(cfg):
+    phone = {**SUB, "endpoint": "https://web.push.apple.com/phone", "prefs": {"tiers": ["error"], "dests": [], "origins": []}}
+    tablet = {**SUB, "endpoint": "https://fcm.googleapis.com/tab", "prefs": {"tiers": ["good", "great", "error"], "dests": [], "origins": []}}
+    sender = FakeSender()
+    notifier(cfg, sender, subs=[phone, tablet]).send_deals([big_deal(cfg), make_deal_for_tier(cfg, TIER_GOOD)], cfg)
+    by_device = {}
+    for c in sender.calls:
+        by_device.setdefault(c["subscription_info"]["endpoint"], []).append(json.loads(c["data"])["tier"])
+        assert set(c["subscription_info"]) == {"endpoint", "keys"}  # les preferences ne partent pas chez Apple
+    assert by_device == {phone["endpoint"]: ["error"], tablet["endpoint"]: ["error", "good"]}
+
+
+def test_no_matching_deal_is_not_an_error(cfg):
+    sender = FakeSender()
+    sub = {**SUB, "prefs": {"tiers": ["error"], "dests": [], "origins": []}}
+    notifier(cfg, sender, subs=[sub]).send_deals([make_deal_for_tier(cfg, TIER_GOOD)], cfg)
+    assert not sender.calls
 
 
 def test_webpush_config_is_validated():

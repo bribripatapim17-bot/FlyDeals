@@ -225,6 +225,19 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px; }
 .list .d.down { color: var(--green); background: color-mix(in srgb, var(--green) 15%, transparent); }
 .list .d.up { color: var(--label-2); background: var(--fill); }
 
+/* pastilles de selection (destinations, departs) */
+.chips-label { font-size: 13px; color: var(--label-2); padding: 12px 16px 0; position: relative; }
+.chips-label::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--sep); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px 14px; }
+.chip {
+  border: 0; border-radius: 999px; padding: 7px 12px; background: var(--fill); color: var(--label);
+  font-size: 15px; cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.chip[aria-pressed="true"] { background: var(--tint); color: #fff; font-weight: 600; }
+.chip:active { opacity: 0.6; }
+.row .dot.big { width: 10px; height: 10px; }
+.note-inline { margin: 0 16px 12px; padding: 9px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--orange); background: color-mix(in srgb, var(--orange) 14%, transparent); }
+
 /* interrupteur iOS */
 .switch { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 999px; background: var(--fill-2); position: relative; cursor: pointer; flex: none; transition: background 0.2s; margin: 0; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06); transition: transform 0.2s; }

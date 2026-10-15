@@ -2,7 +2,8 @@
 
 - Une paire de cles VAPID : la privee est un secret (VAPID_PRIVATE_KEY), la publique est donnee au site.
 - Les abonnements (un par telephone) sont copies depuis le site vers le secret WEBPUSH_SUBSCRIPTIONS
-  (un objet JSON, ou une liste d'objets pour plusieurs appareils).
+  (un objet JSON, ou une liste d'objets pour plusieurs appareils). Chaque abonnement peut porter ses
+  preferences, choisies dans l'appli : {"prefs": {"tiers": [...], "dests": [...], "origins": [...]}}.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 from typing import Callable
 
 from cryptography.hazmat.primitives import serialization
@@ -22,6 +24,8 @@ from .notify import TIER_STYLE, NotifyError
 
 log = logging.getLogger(__name__)
 TTL_SECONDS = 12 * 3600  # une notif reste en attente 12 h si le telephone est hors ligne
+TIER_KEYS = ("good", "great", "error")
+_IATA = re.compile(r"^[A-Z0-9]{3}$")
 
 
 def _b64url(data: bytes) -> str:
@@ -58,6 +62,20 @@ def public_key_from_private(private_b64: str) -> str:
         ) from exc
 
 
+def _codes(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return sorted({str(v).strip().upper() for v in value if _IATA.match(str(v).strip().upper())})
+
+
+def _prefs(raw) -> dict:
+    """Preferences d'un appareil. `tiers` = None : pas choisi -> regle par defaut de config.yaml."""
+    raw = raw if isinstance(raw, dict) else {}
+    tiers = raw.get("tiers")
+    tiers = [t for t in TIER_KEYS if t in tiers] if isinstance(tiers, list) else None
+    return {"tiers": tiers, "dests": _codes(raw.get("dests")), "origins": _codes(raw.get("origins"))}
+
+
 def parse_subscriptions(raw: str) -> list[dict]:
     """Accepte un abonnement JSON ou une liste ; ignore ce qui n'a pas endpoint + cles."""
     raw = (raw or "").strip()
@@ -72,8 +90,28 @@ def parse_subscriptions(raw: str) -> list[dict]:
     for item in items:
         keys = item.get("keys", {}) if isinstance(item, dict) else {}
         if isinstance(item, dict) and item.get("endpoint", "").startswith("https://") and keys.get("p256dh") and keys.get("auth"):
-            subs.append({"endpoint": item["endpoint"], "keys": {"p256dh": keys["p256dh"], "auth": keys["auth"]}})
+            subs.append({
+                "endpoint": item["endpoint"],
+                "keys": {"p256dh": keys["p256dh"], "auth": keys["auth"]},
+                "prefs": _prefs(item.get("prefs")),
+            })
     return subs
+
+
+def wants(sub: dict, deal: Deal, settings: Webpush) -> bool:
+    """Cet appareil veut-il etre notifie de ce deal ?"""
+    p = sub.get("prefs") or {}
+    tiers = p.get("tiers")
+    if tiers is None:
+        if TIER_RANK[deal.tier] < TIER_RANK[settings.min_tier]:
+            return False
+    elif deal.tier not in tiers:
+        return False
+    if p.get("dests") and deal.task.dest not in p["dests"]:
+        return False
+    if p.get("origins") and deal.task.origin not in p["origins"]:
+        return False
+    return True
 
 
 def deal_notification(deal: Deal, cfg: Config) -> dict:
@@ -101,52 +139,64 @@ class WebPushNotifier:
         self._settings = settings
         self._send_raw = sender
 
-    def _push(self, payload: dict, urgent: bool = False) -> None:
-        """Envoie a chaque appareil ; echoue seulement si AUCUN n'a recu la notification."""
-        delivered, problems = 0, []
-        for sub in self._subs:
-            try:
-                self._send_raw(
-                    subscription_info=sub,
-                    data=json.dumps(payload, ensure_ascii=False),
-                    vapid_private_key=self._key,
-                    vapid_claims={"sub": self._settings.site_url},
-                    ttl=TTL_SECONDS,
-                    headers={"Urgency": "high" if urgent else "normal"},
-                    timeout=15,
-                )
-                delivered += 1
-            except Exception as exc:  # pywebpush.WebPushException ou reseau
-                status = getattr(getattr(exc, "response", None), "status_code", None)
-                if status in (404, 410):
-                    problems.append("abonnement expiré (réactive les notifs dans le site et recopie le code)")
-                else:
-                    problems.append(f"échec {status or type(exc).__name__}")
-        if problems and not delivered:
-            raise NotifyError("Web push : " + "; ".join(problems))
+    def _push_one(self, sub: dict, payload: dict, urgent: bool) -> str | None:
+        """Envoie a un appareil. Renvoie None si OK, sinon la raison de l'echec."""
+        try:
+            self._send_raw(
+                subscription_info={"endpoint": sub["endpoint"], "keys": sub["keys"]},
+                data=json.dumps(payload, ensure_ascii=False),
+                vapid_private_key=self._key,
+                vapid_claims={"sub": self._settings.site_url},
+                ttl=TTL_SECONDS,
+                headers={"Urgency": "high" if urgent else "normal"},
+                timeout=15,
+            )
+            return None
+        except Exception as exc:  # pywebpush.WebPushException ou reseau
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status in (404, 410):
+                return "abonnement expiré (réactive les notifs dans le site et recopie le code)"
+            return f"échec {status or type(exc).__name__}"
+
+    @staticmethod
+    def _conclude(attempts: int, problems: list[str]) -> None:
+        """Echoue seulement si AUCUNE notification tentee n'est partie."""
+        if problems and len(problems) == attempts:
+            raise NotifyError("Web push : " + "; ".join(sorted(set(problems))))
         if problems:
-            log.warning("web push partiel (%d/%d appareils) : %s", delivered, len(self._subs), "; ".join(problems))
+            log.warning("web push partiel (%d/%d) : %s", attempts - len(problems), attempts, "; ".join(problems))
 
     def send_deals(self, deals: list[Deal], cfg: Config) -> None:
-        floor = TIER_RANK[self._settings.min_tier]
-        chosen = sorted(
-            (d for d in deals if TIER_RANK[d.tier] >= floor), key=lambda d: (-TIER_RANK[d.tier], -d.pct_off)
-        )
-        if not chosen:
-            return
-        if len(chosen) > self._settings.max_per_run:
-            best = chosen[0]
-            first = deal_notification(best, cfg)
-            summary = {
-                **first,
-                "title": f"✈️ {len(chosen)} bons plans — {first['title']}",
-                "url": f"{cfg.webpush.site_url}/",
-                "tag": "flydeals-resume",
-            }
-            self._push(summary, urgent=any(d.tier == TIER_ERROR for d in chosen))
-            return
-        for d in chosen:
-            self._push(deal_notification(d, cfg), urgent=d.tier == TIER_ERROR)
+        attempts, problems = 0, []
+        for sub in self._subs:
+            chosen = sorted(
+                (d for d in deals if wants(sub, d, self._settings)), key=lambda d: (-TIER_RANK[d.tier], -d.pct_off)
+            )
+            if not chosen:
+                continue
+            if len(chosen) > self._settings.max_per_run:
+                first = deal_notification(chosen[0], cfg)
+                batch = [({
+                    **first,
+                    "title": f"✈️ {len(chosen)} bons plans — {first['title']}",
+                    "url": f"{cfg.webpush.site_url}/",
+                    "tag": "flydeals-resume",
+                }, any(d.tier == TIER_ERROR for d in chosen))]
+            else:
+                batch = [(deal_notification(d, cfg), d.tier == TIER_ERROR) for d in chosen]
+            for payload, urgent in batch:
+                attempts += 1
+                problem = self._push_one(sub, payload, urgent)
+                if problem:
+                    problems.append(problem)
+        self._conclude(attempts, problems)
 
     def send_text(self, text: str) -> None:
-        self._push({"title": "✈️ FlyDeals", "body": text[:180], "url": f"{self._settings.site_url}/", "tag": "flydeals-info"})
+        payload = {"title": "✈️ FlyDeals", "body": text[:180], "url": f"{self._settings.site_url}/", "tag": "flydeals-info"}
+        problems = [p for p in (self._push_one(sub, payload, False) for sub in self._subs) if p]
+        self._conclude(len(self._subs), problems)
+
+    def _push(self, payload: dict, urgent: bool = False) -> None:
+        """Notification libre a tous les appareils (messages ponctuels)."""
+        problems = [p for p in (self._push_one(sub, payload, urgent) for sub in self._subs) if p]
+        self._conclude(len(self._subs), problems)

@@ -50,7 +50,7 @@ channels: [discord_channels, webpush]
 # Site (PWA) et ses notifications. Secrets : VAPID_PRIVATE_KEY et WEBPUSH_SUBSCRIPTIONS (.env / GitHub).
 webpush:
   site_url: "https://flydeals-2ho.pages.dev"   # adresse du site sur Cloudflare Pages
-  min_tier: good       # good = tout, great = gros deals + jackpots, error = jackpots seulement
+  min_tier: great      # par defaut (si l'appli n'a rien choisi) : great = gros deals + jackpots ; good = tout ; error = jackpots
   max_per_run: 4       # au-dela, une seule notification resume
 
 # Serveur Discord : categorie + un salon par niveau. Les IDs sont remplis AUTOMATIQUEMENT par
