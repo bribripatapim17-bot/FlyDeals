@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>FlyDeals</title>
   <meta name="description" content="Les vols pas chers et erreurs de tarif repérés par le bot FlyDeals, depuis les aéroports autour de Nancy.">
-  <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,99 +17,100 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">
-      <img src="icons/icon-192.png" alt="" width="30" height="30">
-      <span>FlyDeals</span>
+  <!-- Barre de navigation iOS : transparente en haut, floutee avec titre centre quand on defile -->
+  <header class="navbar" id="navbar">
+    <div class="nav-inner">
+      <span class="nav-side"></span>
+      <span class="nav-title" id="nav-title">Bons plans</span>
+      <button class="nav-side nav-btn" id="refresh" type="button" aria-label="Rafraîchir">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </div>
-    <button class="status" id="status" type="button" aria-label="Rafraîchir">
-      <span class="dot" id="status-dot"></span>
-      <span id="status-text">Chargement…</span>
-      <svg class="refresh" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
   </header>
 
   <main>
     <!-- ===================== BONS PLANS ===================== -->
-    <section class="view active" id="view-deals" aria-labelledby="tab-deals">
-      <div class="chips" id="tiers" role="tablist" aria-label="Niveau"></div>
-      <div class="filters">
-        <label class="field wide">
-          <span>Destination</span>
-          <input id="q" type="search" placeholder="ex : Lisbonne, BKK…" autocomplete="off">
-        </label>
-        <label class="field">
-          <span>Départ</span>
-          <select id="from"><option value="">Tous les aéroports</option></select>
-        </label>
-        <label class="field">
-          <span>Tri</span>
-          <select id="sort">
+    <section class="view active" id="view-deals" data-title="Bons plans">
+      <h1 class="large-title">Bons plans</h1>
+      <button class="caption status" id="deals-status" type="button"><span class="dot"></span><span class="txt">Chargement…</span></button>
+
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="q" type="search" placeholder="Destination" autocomplete="off" enterkeyhint="search" aria-label="Rechercher une destination">
+      </label>
+
+      <div class="segmented" id="tiers" role="tablist" aria-label="Niveau"></div>
+
+      <div class="toolbar">
+        <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="from" aria-label="Aéroport de départ"><option value="">Tous les départs</option></select></label>
+        <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="sort" aria-label="Tri">
             <option value="recent">Plus récents</option>
-            <option value="pct">Plus grosse réduction</option>
-            <option value="price">Prix le plus bas</option>
-          </select>
-        </label>
+            <option value="pct">Plus grosse baisse</option>
+            <option value="price">Moins chers</option>
+          </select></label>
       </div>
-      <div class="cards" id="deals"></div>
+
+      <div class="deal-list" id="deals"></div>
       <div class="empty" id="deals-empty" hidden>
-        <p class="big">Aucune annonce pour ces filtres</p>
-        <p>Le bot scanne toutes les 2 h. Les bonnes affaires apparaissent ici dès qu'elles sont annoncées.</p>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19h19M3 13.5l5.6 1.5 4.9-7.6 2.2.6-2.3 8.1 4.9 1.3c.9.2 1.4 1.1 1.2 2l-16.4-4.4L2 10.6l1.6.4 1.6 2.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        <p class="empty-title">Aucune annonce</p>
+        <p>Rien pour ces filtres. Le bot scanne toutes les 2 h et les bons plans arrivent ici dès qu'ils sont annoncés.</p>
       </div>
     </section>
 
     <!-- ===================== EN DIRECT ===================== -->
-    <section class="view" id="view-live" aria-labelledby="tab-live">
-      <div class="section-head">
-        <h2>En direct</h2>
-        <p class="sub">Les derniers prix relevés par le bot (48 h), comparés au prix habituel.</p>
+    <section class="view" id="view-live" data-title="En direct">
+      <h1 class="large-title">En direct</h1>
+      <button class="caption status" id="live-status" type="button"><span class="dot"></span><span class="txt"></span></button>
+
+      <div class="toolbar">
+        <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="live-from" aria-label="Aéroport de départ"><option value="">Tous les départs</option></select></label>
       </div>
-      <div class="filters">
-        <label class="field wide">
-          <span>Départ</span>
-          <select id="live-from"><option value="">Tous les aéroports</option></select>
-        </label>
-        <label class="toggle wide">
-          <input id="live-good" type="checkbox">
-          <span>Seulement les prix sous l'habituel</span>
+
+      <div class="group">
+        <label class="row switch-row">
+          <span class="row-main"><span class="row-title">Seulement les baisses</span></span>
+          <input id="live-good" type="checkbox" class="switch" role="switch">
         </label>
       </div>
-      <ul class="live" id="live"></ul>
+
+      <p class="group-header">Derniers prix relevés · 48 h</p>
+      <ul class="group list" id="live"></ul>
       <div class="empty" id="live-empty" hidden>
-        <p class="big">Pas encore de relevés</p>
+        <p class="empty-title">Pas encore de relevés</p>
         <p>Ils apparaîtront après le prochain passage du bot.</p>
       </div>
     </section>
 
     <!-- ===================== REGLAGES ===================== -->
-    <section class="view" id="view-settings" aria-labelledby="tab-settings">
-      <div class="panel">
-        <h2>🔔 Notifications</h2>
-        <div id="notif"></div>
-      </div>
-      <div class="panel">
-        <h2>🧠 Ce que le bot sait déjà</h2>
-        <div id="calib"></div>
-      </div>
-      <div class="panel">
-        <h2>ℹ️ Comment lire une annonce</h2>
-        <ul class="legend" id="legend"></ul>
-        <p class="muted">Les prix viennent de Google Flights, les liens ouvrent Skyscanner pré-rempli. Re-vérifie toujours le prix avant de réserver : les meilleures offres disparaissent vite.</p>
-      </div>
+    <section class="view" id="view-settings" data-title="Réglages">
+      <h1 class="large-title">Réglages</h1>
+
+      <p class="group-header">Notifications</p>
+      <div class="group" id="notif"></div>
+      <p class="group-footer" id="notif-footer"></p>
+
+      <p class="group-header">Ce que le bot sait déjà</p>
+      <div class="group" id="calib"></div>
+      <p class="group-footer">Une route est « calibrée » quand le bot y a relevé assez de prix pour connaître son prix habituel. Les jackpots n'apparaissent que sur des routes calibrées, pour éviter les fausses alertes.</p>
+
+      <p class="group-header">Les niveaux</p>
+      <div class="group" id="legend"></div>
+      <p class="group-footer">Prix Google Flights, liens Skyscanner pré-remplis. Vérifie toujours le prix avant de réserver : les meilleures offres disparaissent vite.</p>
     </section>
   </main>
 
   <nav class="tabbar" role="tablist" aria-label="Sections">
     <button id="tab-deals" role="tab" data-view="deals" aria-selected="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19h19M3 13.5l5.6 1.5 4.9-7.6 2.2.6-2.3 8.1 4.9 1.3c.9.2 1.4 1.1 1.2 2l-16.4-4.4L2 10.6l1.6.4 1.6 2.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg>
       <span>Bons plans</span>
     </button>
     <button id="tab-live" role="tab" data-view="live" aria-selected="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2.5-6.5 5 13 2.5-6.5h5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>En direct</span>
     </button>
     <button id="tab-settings" role="tab" data-view="settings" aria-selected="false">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v3.5L4.5 15v1h15v-1L18 12.5V9a6 6 0 0 0-6-6zM10 19a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M13.7 2.5h-3.4l-.5 2.6a7.6 7.6 0 0 0-1.9 1.1l-2.5-.9-1.7 2.9 2 1.7a7.7 7.7 0 0 0 0 2.2l-2 1.7 1.7 2.9 2.5-.9c.6.5 1.2.8 1.9 1.1l.5 2.6h3.4l.5-2.6c.7-.3 1.3-.6 1.9-1.1l2.5.9 1.7-2.9-2-1.7a7.7 7.7 0 0 0 0-2.2l2-1.7-1.7-2.9-2.5.9a7.6 7.6 0 0 0-1.9-1.1zM12 15.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6z"/></svg>
       <span>Réglages</span>
     </button>
   </nav>

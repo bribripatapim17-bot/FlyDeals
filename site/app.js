@@ -1,13 +1,21 @@
-/* FlyDeals — appli web (PWA). Lit data/meta.json, data/deals.json et data/live.json produits par le bot. */
+/* FlyDeals — appli web (PWA), style iOS. Lit data/meta.json, data/deals.json et data/live.json produits par le bot. */
 "use strict";
 
 const REPO_ENV_SECRETS = "https://github.com/bribripatapim17-bot/FlyDeals/settings/environments";
 const TIERS = {
-  error: { short: "🚨 Jackpot", rank: 3 },
-  great: { short: "🔥 Gros deal", rank: 2 },
-  good: { short: "🟢 Bonne affaire", rank: 1 },
+  error: { label: "Jackpot", seg: "Jackpots", rank: 3 },
+  great: { label: "Gros deal", seg: "Gros deals", rank: 2 },
+  good: { label: "Bonne affaire", seg: "Affaires", rank: 1 },
 };
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const ICON = {
+  plane: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg>`,
+  chevron: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5a6 6 0 0 0-6 6v3.6L4.3 15c-.4.7.1 1.5.9 1.5h13.6c.8 0 1.3-.8.9-1.5L18 12.1V8.5a6 6 0 0 0-6-6zM9.5 18.5a2.5 2.5 0 0 0 5 0z"/></svg>`,
+  chart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 19h16v1.8H4zM5.5 11h3v6.5h-3zm5-4h3v10.5h-3zm5 2.5h3v8h-3z"/></svg>`,
+  route: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3a3 3 0 0 1 3 3c0 2-3 5-3 5S3 8 3 6a3 3 0 0 1 3-3zm12 10a3 3 0 0 1 3 3c0 2-3 5-3 5s-3-3-3-5a3 3 0 0 1 3-3zM6 13h6.5a2.5 2.5 0 0 0 0-5H11V6.5h1.5a4 4 0 0 1 0 8H6z"/></svg>`,
+  pin: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5A2.5 2.5 0 1 0 12 11.5a2.5 2.5 0 0 0 0-5z"/></svg>`,
+};
 
 const state = { meta: null, deals: [], live: [], tier: "all", from: "", q: "", sort: "recent", liveFrom: "", liveGood: false, view: "deals" };
 const $ = (sel) => document.querySelector(sel);
@@ -20,12 +28,12 @@ function flag(cc) {
   return String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 }
 function day(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
+  const [, m, d] = iso.split("-").map(Number);
   return `${d} ${MONTHS[m - 1]}`;
 }
-const range = (a, b) => `${day(a)} → ${day(b)}`;
+const range = (a, b) => `${day(a)} – ${day(b)}`;
 const stops = (n) => (n === 0 ? "direct" : `${n} escale${n > 1 ? "s" : ""}`);
-const duration = (min) => `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+const duration = (min) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
 const airlines = (list) => (!list || !list.length ? "n/c" : list.length === 1 ? list[0] : `${list[0]} +${list.length - 1}`);
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -44,7 +52,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove("show"), 2200);
+  toast._t = setTimeout(() => t.classList.remove("show"), 2000);
 }
 function save() {
   try {
@@ -64,7 +72,7 @@ async function getJSON(name) {
   return res.json();
 }
 async function load(manual = false) {
-  const btn = $("#status");
+  const btn = $("#refresh");
   btn.classList.add("spin");
   try {
     const [meta, deals, live] = await Promise.all([getJSON("meta.json"), getJSON("deals.json"), getJSON("live.json")]);
@@ -72,9 +80,11 @@ async function load(manual = false) {
     renderAll();
     if (manual) toast("À jour");
   } catch (err) {
-    $("#status-text").textContent = "Hors ligne";
-    $("#status-dot").className = "dot bad";
-    if (manual) toast("Impossible de charger les données");
+    document.querySelectorAll(".status").forEach((el) => {
+      el.querySelector(".dot").className = "dot bad";
+      el.querySelector(".txt").textContent = "Hors ligne · touche pour réessayer";
+    });
+    if (manual) toast("Impossible de charger");
     console.error(err);
   } finally {
     btn.classList.remove("spin");
@@ -84,24 +94,25 @@ async function load(manual = false) {
 // ---------------------------------------------------------------- rendu
 function renderStatus() {
   const s = state.meta?.last_scan;
-  const dot = $("#status-dot");
-  if (!s) {
-    $("#status-text").textContent = "Pas encore de scan";
-    dot.className = "dot";
-    return;
+  let cls = "dot";
+  let txt = "Pas encore de scan";
+  if (s) {
+    const h = hoursSince(s.at);
+    cls = "dot " + (s.aborted ? "bad" : h < 3 ? "ok" : h < 6 ? "late" : "bad");
+    txt = s.aborted ? `Scan interrompu ${ago(s.at)}` : `Mis à jour ${ago(s.at)} · ${s.requests} vols analysés`;
   }
-  const h = hoursSince(s.at);
-  dot.className = "dot " + (s.aborted ? "bad" : h < 3 ? "ok" : h < 6 ? "late" : "bad");
-  $("#status-text").textContent = s.aborted ? `Scan interrompu ${ago(s.at)}` : `Scan ${ago(s.at)} · ${s.requests} vols`;
+  document.querySelectorAll(".status").forEach((el) => {
+    el.querySelector(".dot").className = cls;
+    el.querySelector(".txt").textContent = txt;
+  });
 }
 
 function fillOrigins(select, value) {
   const origins = state.meta?.origins || {};
-  const current = value || "";
   select.innerHTML =
-    `<option value="">Tous les aéroports</option>` +
-    Object.entries(origins).map(([c, o]) => `<option value="${esc(c)}">${esc(o.name)} (${esc(c)})</option>`).join("");
-  select.value = origins[current] ? current : "";
+    `<option value="">Tous les départs</option>` +
+    Object.entries(origins).map(([c, o]) => `<option value="${esc(c)}">${esc(o.name)}</option>`).join("");
+  select.value = origins[value] ? value : "";
 }
 
 function filteredDeals(ignoreTier = false) {
@@ -117,9 +128,9 @@ function filteredDeals(ignoreTier = false) {
 function renderTiers() {
   const base = filteredDeals(true);
   const count = (t) => (t === "all" ? base.length : base.filter((d) => d.tier === t).length);
-  const items = [["all", "Tout"], ["error", TIERS.error.short], ["great", TIERS.great.short], ["good", TIERS.good.short]];
+  const items = [["all", "Tout"], ["error", TIERS.error.seg], ["great", TIERS.great.seg], ["good", TIERS.good.seg]];
   $("#tiers").innerHTML = items
-    .map(([t, label]) => `<button class="chip" role="tab" data-tier="${t}" aria-selected="${state.tier === t}">${label}<span class="n">${count(t)}</span></button>`)
+    .map(([t, label]) => `<button role="tab" data-tier="${t}" aria-selected="${state.tier === t}">${label}<span class="count">${count(t)}</span></button>`)
     .join("");
 }
 
@@ -128,31 +139,35 @@ function dealCard(d, firstOfRoute) {
   const rows = d.dates
     .map(
       (x) => `<li>
-        <div class="when"><b>${range(x.depart, x.ret)}</b><small>${x.stay} j · ${esc(airlines(x.airlines))} · ${stops(x.stops)}</small></div>
+        <div class="when"><b>${range(x.depart, x.ret)}</b><small>${x.stay} jours · ${esc(airlines(x.airlines))} · ${stops(x.stops)}</small></div>
         <span class="dprice">${x.price} €</span>
-        <a class="btn" href="${esc(x.sky)}" target="_blank" rel="noopener">Skyscanner</a>
+        <a class="btn-tinted" href="${esc(x.sky)}" target="_blank" rel="noopener" aria-label="Voir sur Skyscanner">Voir${ICON.chevron}</a>
       </li>`
     )
     .join("");
   const routeId = `${d.origin}-${d.dest}`;
-  return `<article class="card tier-${d.tier}" ${firstOfRoute ? `id="${routeId}"` : ""} data-route="${routeId}">
-    ${d.sample ? `<p class="sample-note">🧪 Exemple fictif : ce vol n'existe pas</p>` : ""}
-    <div class="card-head">
-      <span class="badge">${TIERS[d.tier]?.short || d.label}</span>
-      <span class="age ${old ? "old" : ""}" title="${esc(new Date(d.ts).toLocaleString("fr-FR"))}">${ago(d.ts)}${old ? " · peut-être expiré" : ""}</span>
+  return `<article class="deal tier-${d.tier}" ${firstOfRoute ? `id="${routeId}"` : ""} data-route="${routeId}">
+    ${d.sample ? `<p class="sample-note">Exemple fictif : ce vol n'existe pas</p>` : ""}
+    <div class="deal-top">
+      <span class="tier-label"><i></i>${TIERS[d.tier]?.label || esc(d.label)}</span>
+      <span class="deal-age ${old ? "old" : ""}" title="${esc(new Date(d.ts).toLocaleString("fr-FR"))}">${ago(d.ts)}${old ? " · peut-être expiré" : ""}</span>
     </div>
-    <h3 class="route">${esc(originName(d.origin))} ${originFlag(d.origin)} <span class="arrow">→</span> ${esc(destName(d.dest))} ${destFlag(d.dest)}</h3>
+    <div class="route">
+      <div class="city"><span class="code">${esc(d.origin)}</span><span class="name">${esc(originName(d.origin))} ${originFlag(d.origin)}</span></div>
+      <div class="route-mid">${ICON.plane}</div>
+      <div class="city end"><span class="code">${esc(d.dest)}</span><span class="name">${esc(destName(d.dest))} ${destFlag(d.dest)}</span></div>
+    </div>
     <div class="price-row">
       <span class="price">${d.price} €</span>
-      <s class="ref">${d.ref} €</s>
+      <span class="was">${d.ref} €</span>
       <span class="pct">−${Math.round(d.pct)} %</span>
     </div>
-    <div class="meter" aria-hidden="true"><span style="width:${Math.min(100, Math.max(4, d.pct))}%"></span></div>
-    <p class="meta">${esc(d.best.airlines.join(", ") || "n/c")} · ${stops(d.best.stops)} · ${duration(d.best.minutes)} de vol · économie ≈ ${d.saving} € · <code>${esc(d.best.route)}</code></p>
+    <p class="deal-sub">${esc(d.best.airlines.join(", ") || "n/c")} · ${stops(d.best.stops)} · ${duration(d.best.minutes)} · économie ${d.saving} €</p>
+    <div class="perf" aria-hidden="true"><i></i><i></i></div>
     <ul class="dates">${rows}</ul>
-    <div class="card-foot">
-      <span>Prix habituel : ${esc(d.ref_source)} · A/R, 1 adulte, éco</span>
-      <a href="${esc(d.google)}" target="_blank" rel="noopener">Google Flights ↗</a>
+    <div class="deal-foot">
+      <span>Prix habituel : ${esc(d.ref_source)}</span>
+      <a href="${esc(d.google)}" target="_blank" rel="noopener">Google Flights</a>
     </div>
   </article>`;
 }
@@ -184,40 +199,57 @@ function renderLive() {
   rows = rows.slice(0, 200);
   $("#live").innerHTML = rows
     .map((r) => {
-      const cls = r.pct >= 15 ? "down" : "up";
-      const delta = r.pct > 0 ? `−${Math.round(r.pct)} %` : `+${Math.round(-r.pct)} %`;
+      const down = r.pct > 0;
+      const delta = down ? `−${Math.round(r.pct)} %` : `+${Math.round(-r.pct)} %`;
       return `<li><a href="${esc(r.sky)}" target="_blank" rel="noopener">
-        <span class="r">${esc(originName(r.origin))} → ${esc(destName(r.dest))} ${destFlag(r.dest)}</span>
-        <span class="p">${r.price} €<small class="${cls}">${delta}</small></span>
-        <span class="d">${range(r.depart, r.ret)} · ${esc(airlines(r.airlines))} · ${stops(r.stops)} · ${ago(r.ts)}</span>
-        <span class="d" style="text-align:right">habituel ${r.ref} €</span>
+        <span class="t">${esc(originName(r.origin))} → ${esc(destName(r.dest))} ${destFlag(r.dest)}</span>
+        <span class="p">${r.price} €</span>
+        <span class="s">${range(r.depart, r.ret)} · ${esc(airlines(r.airlines))} · ${ago(r.ts)}</span>
+        <span class="d ${down ? "down" : "up"}">${delta}</span>
       </a></li>`;
     })
     .join("");
+  $("#live").hidden = rows.length === 0;
   $("#live-empty").hidden = rows.length > 0;
+}
+
+function iconRow(color, icon, title, value, extra = "") {
+  return `<div class="row with-icon">
+    <span class="row-icon" style="background:${color}">${icon}</span>
+    <span class="row-main"><span class="row-title">${title}</span>${extra}</span>
+    ${value !== undefined ? `<span class="row-value">${value}</span>` : ""}
+  </div>`;
 }
 
 function renderCalibration() {
   const c = state.meta?.calibration;
   if (!c) {
-    $("#calib").innerHTML = `<p class="sub">Pas encore de données.</p>`;
+    $("#calib").innerHTML = `<div class="row"><span class="row-main row-sub">Pas encore de données.</span></div>`;
     return;
   }
   const pct = Math.round((100 * c.routes_with_history) / Math.max(1, c.routes_total));
-  $("#calib").innerHTML = `
-    <div class="stats">
-      <div class="stat"><b>${c.observations}</b><span>prix relevés (60 j)</span></div>
-      <div class="stat"><b>${c.routes_with_history}<small>/${c.routes_total}</small></b><span>routes calibrées</span></div>
-      <div class="stat"><b>${c.dests_with_history}<small>/${c.dests_total}</small></b><span>destinations calibrées</span></div>
-    </div>
-    <div class="bar" aria-label="routes calibrées"><span style="width:${Math.max(2, pct)}%"></span></div>
-    <p class="sub">Une route est « calibrée » quand le bot a relevé au moins ${c.min_route} prix dessus : son prix habituel est alors mesuré, plus estimé.
-    <b>Les jackpots n'apparaissent que sur des routes calibrées</b>, pour éviter les fausses alertes. Plus le bot tourne, plus cette barre se remplit.</p>`;
+  $("#calib").innerHTML =
+    iconRow("var(--tint)", ICON.chart, "Prix relevés", c.observations, `<span class="row-sub">sur les 60 derniers jours</span>`) +
+    iconRow("var(--green)", ICON.route, "Routes calibrées", `${c.routes_with_history} / ${c.routes_total}`,
+      `<span class="progress"><span style="width:${Math.max(1.5, pct)}%"></span></span>`) +
+    iconRow("var(--orange)", ICON.pin, "Destinations calibrées", `${c.dests_with_history} / ${c.dests_total}`);
   const t = state.meta.thresholds;
-  $("#legend").innerHTML = `
-    <li><span class="badge" style="--tier:var(--error);color:var(--error);background:color-mix(in srgb,var(--error) 14%,transparent)">${TIERS.error.short}</span><span>${t.error} % et plus sous l'habituel, sur une route calibrée : erreur de tarif probable.</span></li>
-    <li><span class="badge" style="color:var(--great);background:color-mix(in srgb,var(--great) 14%,transparent)">${TIERS.great.short}</span><span>${t.great} à ${t.error} % sous l'habituel.</span></li>
-    <li><span class="badge" style="color:var(--good);background:color-mix(in srgb,var(--good) 14%,transparent)">${TIERS.good.short}</span><span>${t.good} à ${t.great} % sous l'habituel.</span></li>`;
+  const legendRow = (color, name, desc) => `<div class="row">
+    <span class="dot" style="background:${color};width:10px;height:10px"></span>
+    <span class="row-main"><span class="row-title">${name}</span><span class="row-sub">${desc}</span></span>
+  </div>`;
+  $("#legend").innerHTML =
+    legendRow("var(--red)", "Jackpot", `${t.error} % et plus sous le prix habituel, sur une route calibrée`) +
+    legendRow("var(--orange)", "Gros deal", `${t.great} à ${t.error} % sous le prix habituel`) +
+    legendRow("var(--green)", "Bonne affaire", `${t.good} à ${t.great} % sous le prix habituel`);
+}
+
+/** Recopie l'option choisie de chaque menu dans son etiquette visible. */
+function syncMenus() {
+  document.querySelectorAll(".menu").forEach((m) => {
+    const sel = m.querySelector("select");
+    m.querySelector(".menu-label").textContent = sel.options[sel.selectedIndex]?.text || "";
+  });
 }
 
 function renderAll() {
@@ -231,6 +263,7 @@ function renderAll() {
   renderLive();
   renderCalibration();
   renderNotif();
+  syncMenus();
   focusHash();
 }
 
@@ -239,7 +272,12 @@ function show(view) {
   state.view = view;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
   document.querySelectorAll(".tabbar button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+  $("#nav-title").textContent = document.getElementById(`view-${view}`).dataset.title;
   window.scrollTo({ top: 0 });
+  onScroll();
+}
+function onScroll() {
+  $("#navbar").classList.toggle("scrolled", window.scrollY > 36);
 }
 function focusHash() {
   const id = decodeURIComponent(location.hash.slice(1));
@@ -247,10 +285,11 @@ function focusHash() {
   if (state.tier !== "all" || state.from || state.q) {
     Object.assign(state, { tier: "all", from: "", q: "" });
     $("#q").value = "";
+    $("#from").value = "";
     renderTiers();
     renderDeals();
   }
-  show("deals");
+  if (state.view !== "deals") show("deals");
   const card = document.getElementById(id);
   if (card) {
     card.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -277,58 +316,65 @@ async function swRegistration(timeoutMs = 4000) {
   return Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), timeoutMs))]);
 }
 
+function notifState(title, value, color = "var(--red)") {
+  return iconRow(color, ICON.bell, title, value);
+}
+
 async function renderNotif() {
   const box = $("#notif");
-  if (!box.innerHTML) box.innerHTML = `<p class="sub">Vérification…</p>`;
+  const foot = $("#notif-footer");
+  if (!box.innerHTML) box.innerHTML = notifState("Notifications", "Vérification…");
+  foot.textContent = "";
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   if (isIOS() && !isStandalone()) {
-    box.innerHTML = `
-      <p class="note warn">Sur iPhone, les notifications ne marchent que si FlyDeals est sur l'écran d'accueil.</p>
+    box.innerHTML = notifState("Notifications", "Indisponibles") + `
       <ol class="steps">
-        <li>Dans Safari, touche le bouton <b>Partager</b> (le carré avec la flèche ⬆️).</li>
-        <li>Choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li>
-        <li>Ouvre <b>FlyDeals depuis l'icône</b> et reviens ici, dans Réglages.</li>
+        <li>Touche <b>Partager</b> en bas de Safari.</li>
+        <li>Choisis <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li>
+        <li>Ouvre <b>FlyDeals depuis l'icône</b> et reviens dans Réglages.</li>
       </ol>`;
+    foot.textContent = "Sur iPhone, les notifications d'un site ne marchent que s'il est ajouté à l'écran d'accueil (iOS 16.4 ou plus récent).";
     return;
   }
   if (!supported) {
-    box.innerHTML = `<p class="note warn">Ce navigateur ne gère pas les notifications web. Sur iPhone, il faut iOS 16.4 ou plus récent.</p>`;
+    box.innerHTML = notifState("Notifications", "Non prises en charge");
+    foot.textContent = "Ce navigateur ne gère pas les notifications web.";
     return;
   }
   const key = state.meta?.vapidPublicKey;
   if (!key) {
-    box.innerHTML = `<p class="note warn">Les notifications ne sont pas encore configurées côté bot (secret <b>VAPID_PRIVATE_KEY</b> manquant).</p>`;
+    box.innerHTML = notifState("Notifications", "Pas configurées");
+    foot.textContent = "Côté bot, le secret VAPID_PRIVATE_KEY manque ou est illisible.";
     return;
   }
   const reg = await swRegistration();
   if (!reg) {
-    box.innerHTML = `<p class="note warn">Le moteur de l'appli n'a pas démarré. Ferme complètement FlyDeals et rouvre-le, puis reviens ici.</p>`;
+    box.innerHTML = notifState("Notifications", "Indisponibles");
+    foot.textContent = "Le moteur de l'appli n'a pas démarré. Ferme complètement FlyDeals et rouvre-le.";
     return;
   }
   const sub = await reg.pushManager.getSubscription();
   if (!sub || Notification.permission !== "granted") {
-    box.innerHTML = `
-      <p class="sub" style="margin-bottom:12px">Reçois une notification dès qu'un bon plan est annoncé, même app fermée. C'est gratuit.</p>
-      <button class="btn" id="notif-on" type="button">Activer les notifications</button>
-      ${Notification.permission === "denied" ? `<p class="note warn" style="margin-top:12px">Les notifications sont bloquées. Autorise-les dans Réglages → Notifications → FlyDeals, puis réessaie.</p>` : ""}`;
+    const denied = Notification.permission === "denied";
+    box.innerHTML = notifState("Notifications", denied ? "Bloquées" : "Désactivées") +
+      `<button class="btn-filled" id="notif-on" type="button">Activer les notifications</button>`;
+    foot.textContent = denied
+      ? "Les notifications sont bloquées : autorise-les dans Réglages iPhone → Notifications → FlyDeals, puis réessaie."
+      : "Reçois une notification dès qu'un bon plan est annoncé, même app fermée. C'est gratuit.";
     $("#notif-on").addEventListener("click", () => subscribe(key));
     return;
   }
   const code = JSON.stringify(sub.toJSON());
-  box.innerHTML = `
-    <p class="note ok">✅ Notifications autorisées sur cet appareil.</p>
-    <p class="sub">Dernière étape (une seule fois) : le bot doit connaître ton appareil.</p>
+  box.innerHTML = notifState("Notifications", "Activées", "var(--green)") + `
     <ol class="steps">
       <li>Touche <b>Copier mon code</b>.</li>
-      <li>Ouvre <a href="${REPO_ENV_SECRETS}" target="_blank" rel="noopener">GitHub → Settings → Environments</a> → <b>DISCORD_BOT_TOKEN</b>.</li>
-      <li>Dans <b>Environment secrets</b> : <b>Add environment secret</b>, nom <b>WEBPUSH_SUBSCRIPTIONS</b>, colle le code, enregistre.</li>
+      <li>Ouvre <a href="${REPO_ENV_SECRETS}" target="_blank" rel="noopener">GitHub → Environments</a> → <b>DISCORD_BOT_TOKEN</b>.</li>
+      <li><b>Add environment secret</b> : nom <b>WEBPUSH_SUBSCRIPTIONS</b>, colle le code.</li>
     </ol>
-    <textarea class="code" id="notif-code" readonly>${esc(code)}</textarea>
-    <div class="row">
-      <button class="btn" id="notif-copy" type="button">Copier mon code</button>
-      <button class="btn ghost" id="notif-test" type="button">Tester sur ce téléphone</button>
-    </div>
-    <p class="muted">Plusieurs appareils ? Mets les codes dans une liste : <code>[code1, code2]</code>. Ce code n'est pas un mot de passe, mais garde-le pour toi.</p>`;
+    <textarea class="sub-code" id="notif-code" readonly>${esc(code)}</textarea>
+    <div class="row"><button class="row-action" id="notif-copy" type="button">Copier mon code</button></div>
+    <div class="row"><button class="row-action" id="notif-test" type="button">Tester sur ce téléphone</button></div>`;
+  foot.textContent = "Étape à faire une seule fois : le bot doit connaître ton appareil. Plusieurs appareils : mets les codes dans une liste [code1, code2].";
   $("#notif-copy").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -358,7 +404,7 @@ async function subscribe(key) {
     toast("Notifications activées");
   } catch (err) {
     console.error(err);
-    toast("Échec de l'activation : " + (err.message || err));
+    toast("Échec : " + (err.message || err));
   }
   renderNotif();
 }
@@ -367,9 +413,9 @@ async function subscribe(key) {
 function bind() {
   document.querySelectorAll(".tabbar button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
   $("#tiers").addEventListener("click", (e) => {
-    const chip = e.target.closest(".chip");
-    if (!chip) return;
-    state.tier = chip.dataset.tier;
+    const seg = e.target.closest("button");
+    if (!seg) return;
+    state.tier = seg.dataset.tier;
     renderTiers();
     renderDeals();
   });
@@ -378,7 +424,10 @@ function bind() {
   $("#q").addEventListener("input", (e) => { state.q = e.target.value; renderTiers(); renderDeals(); });
   $("#live-from").addEventListener("change", (e) => { state.liveFrom = e.target.value; save(); renderLive(); });
   $("#live-good").addEventListener("change", (e) => { state.liveGood = e.target.checked; save(); renderLive(); });
-  $("#status").addEventListener("click", () => load(true));
+  document.querySelectorAll(".menu select").forEach((s) => s.addEventListener("change", syncMenus));
+  $("#refresh").addEventListener("click", () => load(true));
+  document.querySelectorAll(".status").forEach((el) => el.addEventListener("click", () => load(true)));
+  window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("hashchange", focusHash);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
   setInterval(() => { if (document.visibilityState === "visible") load(); }, 5 * 60 * 1000);
@@ -386,5 +435,10 @@ function bind() {
 
 restore();
 bind();
+syncMenus();
+{
+  const v = new URLSearchParams(location.search).get("view");  // ex : ?view=live (raccourcis, captures)
+  if (["deals", "live", "settings"].includes(v)) show(v);
+}
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(console.error);
 load();
