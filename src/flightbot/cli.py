@@ -329,7 +329,10 @@ def cmd_export_site(cfg: Config, db: str, out_dir: str) -> int:
     if os.environ.get("VAPID_PRIVATE_KEY"):
         from .webpush import public_key_from_private
 
-        vapid_public = public_key_from_private(os.environ["VAPID_PRIVATE_KEY"])
+        try:
+            vapid_public = public_key_from_private(os.environ["VAPID_PRIVATE_KEY"])
+        except ValueError as exc:  # une cle mal copiee ne doit pas priver le site de ses donnees
+            print(f"[export-site] {exc} -> notifications du site desactivees", file=sys.stderr)
     store = Store(db)
     try:
         counts = site_export.export_site(cfg, store, out_dir, vapid_public=vapid_public)

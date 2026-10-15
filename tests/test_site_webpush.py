@@ -80,6 +80,11 @@ def test_dry_run_logs_observations_but_no_deals(cfg):
 def test_vapid_keys_roundtrip():
     private, public = webpush.generate_vapid()
     assert webpush.public_key_from_private(private) == public
+    # erreurs de copie courantes dans les secrets GitHub
+    for pasted in (f"VAPID_PRIVATE_KEY={private}", f'"{private}"', f"  {private}\n"):
+        assert webpush.public_key_from_private(pasted) == public
+    with pytest.raises(ValueError, match="illisible"):
+        webpush.public_key_from_private(private[:20])
     assert len(webpush._b64url(b"x" * 65)) == len(public)  # point non compresse : 65 octets
 
 

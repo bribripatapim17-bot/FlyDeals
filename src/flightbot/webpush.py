@@ -40,8 +40,22 @@ def public_key_of(key) -> str:
     return _b64url(point)
 
 
+def clean_key(raw: str) -> str:
+    """Tolere les erreurs de copie courantes : ligne entiere `VAPID_PRIVATE_KEY=...`, guillemets, espaces."""
+    key = (raw or "").strip()
+    if key.upper().startswith("VAPID_PRIVATE_KEY="):
+        key = key.split("=", 1)[1]
+    return key.strip().strip("'\"").strip()
+
+
 def public_key_from_private(private_b64: str) -> str:
-    return public_key_of(Vapid.from_string(private_b64.strip()).private_key)
+    """Leve ValueError si la cle n'est pas lisible."""
+    try:
+        return public_key_of(Vapid.from_string(clean_key(private_b64)).private_key)
+    except Exception as exc:
+        raise ValueError(
+            "VAPID_PRIVATE_KEY illisible : recolle seulement la valeur apres `VAPID_PRIVATE_KEY=` (43 caracteres)"
+        ) from exc
 
 
 def parse_subscriptions(raw: str) -> list[dict]:
@@ -82,7 +96,7 @@ class WebPushNotifier:
     def __init__(self, private_key: str, subscriptions: list[dict], settings: Webpush, sender: Callable | None = None):
         if sender is None:
             from pywebpush import webpush as sender  # import tardif : dependance lourde
-        self._key = private_key.strip()
+        self._key = clean_key(private_key)
         self._subs = subscriptions
         self._settings = settings
         self._send_raw = sender
