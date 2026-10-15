@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -28,6 +29,17 @@ CREATE TABLE IF NOT EXISTS alerts (
     last_ts REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+-- Pour le site : alertes annoncees (une ligne par route annoncee) et flux des derniers prix releves
+CREATE TABLE IF NOT EXISTS deal_log (
+    id TEXT PRIMARY KEY,
+    ts REAL NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS obs_log (
+    ts REAL NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_obs_ts ON obs_log(ts);
 """
 
 
@@ -112,8 +124,45 @@ class Store:
         )
         self._db.commit()
 
+    # --- journal pour le site -------------------------------------------------
+    def log_deal(self, deal_id: str, ts: float, payload: dict) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO deal_log(id, ts, payload) VALUES(?,?,?)",
+            (deal_id, ts, json.dumps(payload, ensure_ascii=False)),
+        )
+        self._db.commit()
+
+    def recent_deals(self, since_ts: float) -> list[dict]:
+        rows = self._db.execute("SELECT payload FROM deal_log WHERE ts >= ? ORDER BY ts DESC", (since_ts,))
+        return [json.loads(r[0]) for r in rows]
+
+    def log_observation(self, ts: float, payload: dict) -> None:
+        self._db.execute("INSERT INTO obs_log(ts, payload) VALUES(?,?)", (ts, json.dumps(payload, ensure_ascii=False)))
+        self._db.commit()
+
+    def recent_observations(self, since_ts: float, limit: int) -> list[dict]:
+        rows = self._db.execute(
+            "SELECT payload FROM obs_log WHERE ts >= ? ORDER BY ts DESC LIMIT ?", (since_ts, limit)
+        )
+        return [json.loads(r[0]) for r in rows]
+
+    def calibration(self, since_ts: float, min_route: int, min_dest: int) -> dict:
+        """Combien de routes / destinations ont assez d'historique pour un prix habituel observe."""
+        routes = self._db.execute(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM prices WHERE ts >= ? GROUP BY origin, dest HAVING COUNT(*) >= ?)",
+            (since_ts, min_route),
+        ).fetchone()[0]
+        dests = self._db.execute(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM prices WHERE ts >= ? GROUP BY dest HAVING COUNT(*) >= ?)",
+            (since_ts, min_dest),
+        ).fetchone()[0]
+        total = self._db.execute("SELECT COUNT(*) FROM prices WHERE ts >= ?", (since_ts,)).fetchone()[0]
+        return {"routes_with_history": routes, "dests_with_history": dests, "observations": total}
+
     def prune(self, now: float | None = None) -> None:
         ts = time.time() if now is None else now
         self._db.execute("DELETE FROM prices WHERE ts < ?", (ts - 200 * 86400,))
         self._db.execute("DELETE FROM alerts WHERE last_ts < ?", (ts - 30 * 86400,))
+        self._db.execute("DELETE FROM deal_log WHERE ts < ?", (ts - 30 * 86400,))
+        self._db.execute("DELETE FROM obs_log WHERE ts < ?", (ts - 3 * 86400,))
         self._db.commit()

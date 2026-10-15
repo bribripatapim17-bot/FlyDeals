@@ -99,14 +99,13 @@ def evaluate(task: Task, best: Offer, ref: int, source: str, cfg: Config) -> Dea
     tier = classify(pct, cfg)
     if tier is None:
         return None
-    if source == "estimation":
-        if pct < cfg.thresholds.estimation_min_pct:
-            return None  # reference non calibree : on n'alerte que sur un ecart net
-        if tier == TIER_ERROR:
-            # Pas de jackpot (ni de mention @toi) sur une simple estimation : un prix low-cost normal depuis
-            # Charleroi ressemblerait a une "erreur de tarif" face a une estimation trop haute. Le jackpot
-            # exige un prix habituel OBSERVE.
-            tier = TIER_GREAT
+    if source == "estimation" and pct < cfg.thresholds.estimation_min_pct:
+        return None  # reference non calibree : on n'alerte que sur un ecart net
+    if tier == TIER_ERROR and not source.startswith("historique route"):
+        # Le jackpot (avec mention @toi) exige le prix habituel de CETTE route. Une estimation, ou une mediane
+        # de destination qui melange toutes les origines et toutes les dates (Charleroi low-cost et Strasbourg
+        # a Noel dans le meme panier), gonfle le "prix habituel" et fabrique de faux jackpots.
+        tier = TIER_GREAT
     min_saving = cfg.thresholds.min_saving_long if task.kind == "long" else cfg.thresholds.min_saving_short
     if saving < min_saving:
         return None

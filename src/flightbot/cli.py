@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import random
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from . import analyze, planner
+from . import analyze, planner, site_export
 from .analyze import TIER_ERROR, TIER_GOOD, TIER_GREAT, Alt, Deal
 from .config import Config, ConfigError, load_config
 from .discord_cleanup import CleanupPlan, run_cleanup
@@ -116,6 +117,7 @@ def run_scan(
             ref, source = analyze.reference_price(store, task, dest, cfg, now)
             pct = analyze.discount_pct(best.price, ref)
             res.observations.append((task, best, ref, pct))
+            store.log_observation(now, site_export.observation_to_dict(task, best, ref, source, pct, now))
             deal = analyze.evaluate(task, best, ref, source, cfg)
             log.info(
                 "%s>%s %s->%s : %d EUR (ref %d, %+.0f%%)%s",
@@ -164,11 +166,18 @@ def run_scan(
         if notify_deals(notifiers, to_send, cfg) > 0:
             for g in selected:
                 store.mark_alerted(route_key(g[0].task), g[0].price, now)
+            for d in to_send:  # le site affiche les alertes annoncees
+                store.log_deal(site_export.deal_id(d, now), now, site_export.deal_to_dict(d, cfg, now))
             res.sent = to_send
         else:
             log.error("aucun canal n'a pu envoyer l'alerte : elle sera retentee au prochain run")
     elif to_send:
         res.sent = to_send  # dry-run: "ce qui serait envoye"
+
+    store.set_meta("last_scan", json.dumps({
+        "at": site_export.iso(now), "requests": res.requests, "failures": res.failures,
+        "aborted": res.aborted, "alerts": len(res.sent), "dry_run": dry_run,
+    }))
 
     if res.aborted:
         log.error("scan interrompu: %s", res.aborted)
@@ -314,8 +323,66 @@ def cmd_delete_channels(cfg: Config, args) -> int:
     return 1 if result.failed else 0
 
 
+def cmd_export_site(cfg: Config, db: str, out_dir: str) -> int:
+    """Ecrit meta.json / deals.json / live.json pour le site, a partir de l'etat SQLite."""
+    vapid_public = ""
+    if os.environ.get("VAPID_PRIVATE_KEY"):
+        from .webpush import public_key_from_private
+
+        vapid_public = public_key_from_private(os.environ["VAPID_PRIVATE_KEY"])
+    store = Store(db)
+    try:
+        counts = site_export.export_site(cfg, store, out_dir, vapid_public=vapid_public)
+    finally:
+        store.close()
+    print(f"Site : {counts['deals.json']} alerte(s), {counts['live.json']} relevé(s) -> {out_dir}"
+          + ("" if vapid_public else "  (pas de VAPID_PRIVATE_KEY : notifications du site désactivées)"))
+    return 0
+
+
+def cmd_serve_site(port: int, directory: str) -> int:
+    """Sert site/ en local avec les bons types MIME (sous Windows, http.server envoie .js en text/plain
+    et le service worker refuse alors de demarrer)."""
+    import functools
+    import http.server
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        extensions_map = {
+            **http.server.SimpleHTTPRequestHandler.extensions_map,
+            ".js": "application/javascript",
+            ".webmanifest": "application/manifest+json",
+            ".json": "application/json",
+        }
+
+    root = Path(directory).resolve()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Handler, directory=str(root)))
+    print(f"Site local : http://localhost:{port}  (Ctrl+C pour arrêter)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_vapid_keys(env_path: Path) -> int:
+    """Cree la paire de cles des notifications du site et range la PRIVEE dans .env (jamais affichee)."""
+    from .webpush import generate_vapid, public_key_from_private
+
+    existing = os.environ.get("VAPID_PRIVATE_KEY")
+    if existing:
+        print("VAPID_PRIVATE_KEY existe déjà dans .env : je la garde (supprime la ligne pour en générer une autre).")
+        print("Clé publique :", public_key_from_private(existing))
+        return 0
+    private, public = generate_vapid()
+    with env_path.open("a", encoding="utf-8") as fh:
+        fh.write(f"\n# Notifications du site (cree par `python -m flightbot vapid-keys`) - SECRET\nVAPID_PRIVATE_KEY={private}\n")
+    print(f"Clé privée ajoutée dans {env_path} (VAPID_PRIVATE_KEY). Copie-la aussi dans les secrets GitHub.")
+    print("Clé publique :", public)
+    return 0
+
+
 def cmd_test_notify(cfg: Config, channels: list[str] | None) -> int:
-    notifiers, problems = build_notifiers(channels or cfg.channels, os.environ, cfg.discord.channels)
+    notifiers, problems = build_notifiers(channels or cfg.channels, os.environ, cfg.discord.channels, cfg.webpush)
     for p in problems:
         print(f"[config] {p}")
     if not notifiers:
@@ -376,7 +443,9 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="flightbot", description="Chasse aux vols pas chers et erreurs de tarif.")
     ap.add_argument("command", nargs="?", default="scan",
-                    choices=["scan", "test-notify", "list", "preview", "setup-discord", "delete-channels"])
+                    choices=["scan", "test-notify", "list", "preview", "setup-discord", "delete-channels",
+                             "export-site", "vapid-keys", "serve-site"])
+    ap.add_argument("--port", type=int, default=8765, help="pour serve-site : port local")
     ap.add_argument("--guild-id", help="pour setup-discord / delete-channels : ID du serveur (si le bot est sur plusieurs)")
     ap.add_argument("--match", action="append", metavar="TEXTE",
                     help="pour delete-channels : salons dont le nom contient TEXTE (répétable, ≥ 3 caractères)")
@@ -390,9 +459,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--db", default=os.environ.get("FLIGHTBOT_DB", "state/flights.db"))
     ap.add_argument("--limit", type=int, help="nombre max de requetes Google (defaut: scan.per_run_limit)")
     ap.add_argument("--dry-run", action="store_true", help="n'envoie aucune alerte, affiche ce qui serait envoye")
-    ap.add_argument("--channel", action="append", choices=["discord_channels", "discord_webhook", "discord_dm", "email"],
+    ap.add_argument("--channel", action="append",
+                    choices=["discord_channels", "discord_webhook", "discord_dm", "email", "webpush"],
                     help="pour test-notify : limite a ce(s) canal(aux)")
-    ap.add_argument("--out", default="preview", help="pour preview : dossier de sortie")
+    ap.add_argument("--out", help="pour preview (defaut: preview) / export-site (defaut: site/data) : dossier de sortie")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -414,13 +484,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         return cmd_list(cfg)
     if args.command == "preview":
-        return cmd_preview(cfg, args.out)
+        return cmd_preview(cfg, args.out or "preview")
+    if args.command == "export-site":
+        return cmd_export_site(cfg, args.db, args.out or "site/data")
+    if args.command == "vapid-keys":
+        return cmd_vapid_keys(Path.cwd() / ".env")
+    if args.command == "serve-site":
+        return cmd_serve_site(args.port, args.out or "site")
     if args.command == "setup-discord":
         return cmd_setup_discord(cfg, args.config, args.guild_id, args.dry_run)
     if args.command == "delete-channels":
         return cmd_delete_channels(cfg, args)
 
-    notifiers, problems = build_notifiers(cfg.channels, os.environ, cfg.discord.channels)
+    notifiers, problems = build_notifiers(cfg.channels, os.environ, cfg.discord.channels, cfg.webpush)
     for p in problems:
         log.warning("canal ignore - %s", p)
     if not notifiers and not args.dry_run:

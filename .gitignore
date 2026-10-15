@@ -3,6 +3,8 @@
 state/
 logs/
 preview/
+site/data/
+.claude/
 __pycache__/
 *.pyc
 *.egg-info/

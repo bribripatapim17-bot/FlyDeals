@@ -34,9 +34,12 @@ def test_estimate_alone_never_makes_a_jackpot(cfg):
     # -70 % face a une simple estimation : au mieux "gros deal", jamais jackpot (pas de mention @toi)
     deal = analyze.evaluate(make_task(), make_offer(60), 200, "estimation", cfg)
     assert deal is not None and deal.tier == TIER_GREAT and round(deal.pct_off) == 70
-    # meme chose avec la mediane de destination (observee) -> jackpot autorise
+    # la mediane de destination melange toutes les origines et dates : pas assez fiable pour un jackpot non plus
     pooled = analyze.evaluate(make_task(), make_offer(60), 200, "historique destination (20 obs.)", cfg)
-    assert pooled.tier == TIER_ERROR
+    assert pooled.tier == TIER_GREAT
+    # seul l'historique propre a la route autorise le jackpot
+    route = analyze.evaluate(make_task(), make_offer(60), 200, "historique route (9 obs.)", cfg)
+    assert route.tier == TIER_ERROR
 
 
 HISTORY = "historique route (12 obs.)"

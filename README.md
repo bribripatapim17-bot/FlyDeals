@@ -17,7 +17,21 @@ Chaque alerte regroupe une route et propose **plusieurs dates** (jusqu'à 5), av
 | 🚨 `jackpot-à-ne-pas-rater` | **Jackpot** : erreur de tarif probable | 60 % et plus (+ mention @toi) |
 | 🛰️ `radar` | Infos techniques du bot (scan bloqué…) | — |
 
-Seuils réglables dans `config.yaml` (`thresholds:`). Tant que le prix « habituel » n'est qu'une de mes estimations (premiers jours), il faut ≥ 40 % pour être alerté, et **le niveau jackpot (avec mention @toi) est réservé aux prix habituels réellement observés** : une alerte basée sur une simple estimation plafonne à « gros deal ».
+Seuils réglables dans `config.yaml` (`thresholds:`). Tant que le prix « habituel » n'est qu'une de mes estimations (premiers jours), il faut ≥ 40 % pour être alerté, et **le niveau jackpot (avec mention @toi) est réservé aux routes « calibrées »** : au moins 8 prix relevés sur CETTE route. Une estimation, ou une médiane qui mélange toutes les origines vers une destination, plafonne à « gros deal ».
+
+## 📱 Le site FlyDeals (appli sur l'écran d'accueil)
+
+Le dossier `site/` est une appli web (PWA) : bons plans avec filtres (départ, destination, niveau, tri), flux **En direct** des derniers prix relevés, état de calibration du bot, et **notifications gratuites** sur ton téléphone. Elle est publiée sur **Cloudflare Pages** par le workflow GitHub, à chaque scan.
+
+**Mise en place (une seule fois) :**
+1. Crée un compte gratuit sur [dash.cloudflare.com](https://dash.cloudflare.com/sign-up). Note ton **Account ID** (colonne de droite de la page d'accueil, ou *Workers & Pages*).
+2. *My Profile → API Tokens → Create Token → Custom token* : permission **Account → Cloudflare Pages → Edit**. Copie le jeton.
+3. Dans GitHub → *Settings → Environments → DISCORD_BOT_TOKEN* → *Add environment secret* : `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, et `VAPID_PRIVATE_KEY` (la ligne du même nom dans ton `.env`, créée par `python -m flightbot vapid-keys`).
+4. Lance le workflow (*Actions → scan-flights → Run workflow*). L'adresse du site s'affiche dans l'étape « Publier le site » (normalement `https://flydeals.pages.dev`). Si elle est différente, mets-la dans `webpush.site_url` de `config.yaml`.
+
+**Sur l'iPhone :** ouvre le site dans Safari → *Partager* → *Sur l'écran d'accueil*. Ouvre FlyDeals depuis l'icône → *Réglages* → *Activer les notifications* → *Copier mon code*, puis colle-le dans le secret GitHub `WEBPUSH_SUBSCRIPTIONS` (même environnement). C'est tout : chaque nouvelle annonce t'arrive en notification, et la toucher ouvre la carte correspondante. Plusieurs appareils : `[code1, code2]`.
+
+Aperçu local : `.\.venv\Scripts\python -m flightbot export-site` puis `.\.venv\Scripts\python -m flightbot serve-site` et ouvre <http://localhost:8765> (pas `python -m http.server` : sous Windows il envoie les `.js` avec le mauvais type et l'appli ne démarre pas).
 
 ## 1. Installation (Windows)
 

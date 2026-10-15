@@ -30,6 +30,8 @@ jobs:
     env:
       # `secrets` n'est pas lisible dans un `if` : on passe par une variable
       HAS_DISCORD_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN != '' }}
+      HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+      CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'flydeals' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +61,26 @@ jobs:
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           FLIGHTBOT_PROXY: ${{ secrets.FLIGHTBOT_PROXY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          WEBPUSH_SUBSCRIPTIONS: ${{ secrets.WEBPUSH_SUBSCRIPTIONS }}
         run: python -m flightbot --limit ${{ inputs.limit || '45' }} ${{ inputs.dry_run == true && '--dry-run' || '' }}
+
+      # Site (PWA) sur Cloudflare Pages : seulement si les secrets CLOUDFLARE_* existent.
+      - name: Exporter les donnees du site
+        if: ${{ !cancelled() && env.HAS_CLOUDFLARE == 'true' }}
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+        run: python -m flightbot export-site --out site/data
+
+      - name: Publier le site (Cloudflare Pages)
+        if: ${{ !cancelled() && env.HAS_CLOUDFLARE == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # cree le projet la premiere fois (sans effet s'il existe deja)
+          npx --yes wrangler@4 pages project create "$CF_PAGES_PROJECT" --production-branch=main || true
+          npx --yes wrangler@4 pages deploy site --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
 
       - name: Sauvegarder l'etat
         if: always()

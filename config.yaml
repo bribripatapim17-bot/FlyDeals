@@ -43,8 +43,15 @@ origins:
 #   discord_webhook  : un seul salon via un webhook (ancien mode)
 #   discord_dm       : message prive du bot
 #   email
+#   webpush          : notifications du site (PWA) sur ton telephone (voir `webpush:` ci-dessous)
 # `setup-discord` remplace automatiquement discord_webhook par discord_channels une fois les salons crees.
-channels: [discord_channels]
+channels: [discord_channels, webpush]
+
+# Site (PWA) et ses notifications. Secrets : VAPID_PRIVATE_KEY et WEBPUSH_SUBSCRIPTIONS (.env / GitHub).
+webpush:
+  site_url: "https://flydeals.pages.dev"   # adresse du site sur Cloudflare Pages
+  min_tier: good       # good = tout, great = gros deals + jackpots, error = jackpots seulement
+  max_per_run: 4       # au-dela, une seule notification resume
 
 # Serveur Discord : categorie + un salon par niveau. Les IDs sont remplis AUTOMATIQUEMENT par
 #   python -m flightbot setup-discord      (cree la categorie et les salons, ne touche a rien d'autre)

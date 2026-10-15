@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-CHANNELS = ("discord_channels", "discord_webhook", "discord_dm", "email")
+CHANNELS = ("discord_channels", "discord_webhook", "discord_dm", "email", "webpush")
 KINDS = ("short", "long")
 DISCORD_SLOTS = ("good", "great", "error", "status")  # un salon par niveau d'alerte + un salon d'infos du bot
 
@@ -82,6 +82,15 @@ class Discord:
 
 
 @dataclass
+class Webpush:
+    """Notifications du site (PWA). Les cles et abonnements sont des secrets (.env / GitHub)."""
+
+    site_url: str = "https://flydeals.pages.dev"
+    min_tier: str = "good"  # good | great | error : niveau minimum notifie
+    max_per_run: int = 4  # au-dela, une seule notification resume
+
+
+@dataclass
 class Config:
     origins: dict[str, str]
     destinations: list[Destination]
@@ -97,6 +106,7 @@ class Config:
     scan: Scan = field(default_factory=Scan)
     alerts: Alerts = field(default_factory=Alerts)
     discord: Discord = field(default_factory=Discord)
+    webpush: Webpush = field(default_factory=Webpush)
     channels: list[str] = field(default_factory=lambda: ["discord_webhook"])
 
     def dest_name(self, code: str) -> str:
@@ -194,6 +204,10 @@ def parse_config(raw: dict[str, Any]) -> Config:
     if unknown_slots:
         raise ConfigError(f"discord.channels: salon(s) inconnu(s) {sorted(unknown_slots)} (attendu: {', '.join(DISCORD_SLOTS)})")
     discord.channels = {slot: str(discord.channels.get(slot) or "") for slot in DISCORD_SLOTS}
+    webpush = _build(Webpush, raw.get("webpush"), "webpush")
+    if webpush.min_tier not in ("good", "great", "error"):
+        raise ConfigError("webpush.min_tier doit valoir good, great ou error")
+    webpush.site_url = webpush.site_url.rstrip("/")
 
     simple = {k: raw[k] for k in ("horizon_days", "min_lead_days") if k in raw}
     stays = raw.get("stays")
@@ -210,6 +224,7 @@ def parse_config(raw: dict[str, Any]) -> Config:
         scan=_build(Scan, raw.get("scan"), "scan"),
         alerts=_build(Alerts, raw.get("alerts"), "alerts"),
         discord=discord,
+        webpush=webpush,
         **simple,
     )
     if stays:

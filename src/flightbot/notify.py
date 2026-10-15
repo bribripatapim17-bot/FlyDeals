@@ -13,7 +13,7 @@ from typing import Mapping, Protocol
 import requests
 
 from .analyze import TIER_ERROR, TIER_GOOD, TIER_GREAT, TIER_RANK, Deal
-from .config import Config
+from .config import Config, Webpush
 from .links import google_flights_url, skyscanner_url
 
 log = logging.getLogger(__name__)
@@ -433,14 +433,33 @@ class EmailSMTP:
 
 # --- fabrique --------------------------------------------------------------------
 def build_notifiers(
-    channels: list[str], env: Mapping[str, str], discord_channels: Mapping[str, str] | None = None
+    channels: list[str],
+    env: Mapping[str, str],
+    discord_channels: Mapping[str, str] | None = None,
+    webpush_settings: Webpush | None = None,
 ) -> tuple[list[Notifier], list[str]]:
     """Construit les canaux demandes. Renvoie (notifiers, problemes de configuration)."""
     notifiers: list[Notifier] = []
     problems: list[str] = []
     user_id = env.get("DISCORD_USER_ID") or None
     for ch in channels:
-        if ch == "discord_channels":
+        if ch == "webpush":
+            key, raw_subs = env.get("VAPID_PRIVATE_KEY"), env.get("WEBPUSH_SUBSCRIPTIONS") or ""
+            if not key or not raw_subs.strip():
+                problems.append("webpush: VAPID_PRIVATE_KEY et/ou WEBPUSH_SUBSCRIPTIONS manquant")
+                continue
+            from .webpush import WebPushNotifier, parse_subscriptions  # import tardif (evite un cycle)
+
+            try:
+                subs = parse_subscriptions(raw_subs)
+            except NotifyError as exc:
+                problems.append(f"webpush: {exc}")
+                continue
+            if not subs:
+                problems.append("webpush: aucun abonnement valide dans WEBPUSH_SUBSCRIPTIONS")
+            else:
+                notifiers.append(WebPushNotifier(key, subs, webpush_settings or Webpush()))
+        elif ch == "discord_channels":
             slots = dict(discord_channels or {})
             if not env.get("DISCORD_BOT_TOKEN"):
                 problems.append("discord_channels: DISCORD_BOT_TOKEN manquant")

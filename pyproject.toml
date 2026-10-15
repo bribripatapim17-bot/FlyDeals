@@ -15,6 +15,7 @@ dependencies = [
     "requests",
     "pyyaml",
     "python-dotenv",
+    "pywebpush",              # notifications du site (PWA)
 ]
 
 [project.optional-dependencies]
