@@ -98,6 +98,11 @@ def parse_subscriptions(raw: str) -> list[dict]:
     return subs
 
 
+def device_id(sub: dict) -> str:
+    """Empreinte courte et stable d'un appareil (fin de son adresse push), pour les journaux."""
+    return "…" + sub["endpoint"].rstrip("/")[-6:]
+
+
 def wants(sub: dict, deal: Deal, settings: Webpush) -> bool:
     """Cet appareil veut-il etre notifie de ce deal ?"""
     p = sub.get("prefs") or {}
@@ -173,6 +178,7 @@ class WebPushNotifier:
                 (d for d in deals if wants(sub, d, self._settings)), key=lambda d: (-TIER_RANK[d.tier], -d.pct_off)
             )
             if not chosen:
+                log.info("web push %s : 0 notif (aucune offre ne correspond a ses choix)", device_id(sub))
                 continue
             if len(chosen) > self._settings.max_per_run:
                 first = deal_notification(chosen[0], cfg)
@@ -184,19 +190,27 @@ class WebPushNotifier:
                 }, any(d.tier == TIER_ERROR for d in chosen))]
             else:
                 batch = [(deal_notification(d, cfg), d.tier == TIER_ERROR) for d in chosen]
+            sent = 0
             for payload, urgent in batch:
                 attempts += 1
                 problem = self._push_one(sub, payload, urgent)
                 if problem:
                     problems.append(problem)
+                else:
+                    sent += 1
+            log.info("web push %s : %d notif envoyee(s) sur %d", device_id(sub), sent, len(batch))
         self._conclude(attempts, problems)
 
-    def send_text(self, text: str) -> None:
+    def send_text(self, text: str, urgent: bool = False) -> None:
         payload = {"title": "✈️ FlyDeals", "body": text[:180], "url": f"{self._settings.site_url}/", "tag": "flydeals-info"}
-        problems = [p for p in (self._push_one(sub, payload, False) for sub in self._subs) if p]
-        self._conclude(len(self._subs), problems)
+        self._push(payload, urgent)
 
     def _push(self, payload: dict, urgent: bool = False) -> None:
         """Notification libre a tous les appareils (messages ponctuels)."""
-        problems = [p for p in (self._push_one(sub, payload, urgent) for sub in self._subs) if p]
+        problems = []
+        for sub in self._subs:
+            problem = self._push_one(sub, payload, urgent)
+            log.info("web push %s : %s", device_id(sub), problem or "accepte par le service push")
+            if problem:
+                problems.append(problem)
         self._conclude(len(self._subs), problems)

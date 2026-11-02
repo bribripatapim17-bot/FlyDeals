@@ -1,4 +1,4 @@
-"""Point d'entree : python -m flightbot [scan|test-notify|list|preview] [options]."""
+"""Point d'entree : python -m flightbot [scan|test-notify|push-test|list|preview] [options]."""
 
 from __future__ import annotations
 
@@ -404,6 +404,22 @@ def cmd_test_notify(cfg: Config, channels: list[str] | None) -> int:
     return code
 
 
+def cmd_push_test(cfg: Config) -> int:
+    """Une seule notif (pas d'offre fictive) a chaque telephone abonne : verifie toute la chaine bot -> iPhone."""
+    notifiers, problems = build_notifiers(["webpush"], os.environ, cfg.discord.channels, cfg.webpush)
+    for p in problems:
+        print(f"[config] {p}")
+    if not notifiers:
+        return 2
+    try:
+        notifiers[0].send_text("🧪 Notif de test envoyée par le bot. Si tu la vois, tout marche.", urgent=True)
+    except Exception as exc:
+        print(f"[ECHEC] {exc}")
+        return 1
+    print("[ok] notif acceptee par le service push (Apple/Google) pour au moins un appareil")
+    return 0
+
+
 def cmd_preview(cfg: Config, out_dir: str) -> int:
     """Ecrit un apercu HTML de l'email (offres fictives) pour juger le design sans rien envoyer."""
     deals = sample_deals(cfg)
@@ -446,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="flightbot", description="Chasse aux vols pas chers et erreurs de tarif.")
     ap.add_argument("command", nargs="?", default="scan",
-                    choices=["scan", "test-notify", "list", "preview", "setup-discord", "delete-channels",
+                    choices=["scan", "test-notify", "push-test", "list", "preview", "setup-discord", "delete-channels",
                              "export-site", "vapid-keys", "serve-site"])
     ap.add_argument("--port", type=int, default=8765, help="pour serve-site : port local")
     ap.add_argument("--guild-id", help="pour setup-discord / delete-channels : ID du serveur (si le bot est sur plusieurs)")
@@ -484,6 +500,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "test-notify":
         return cmd_test_notify(cfg, args.channel)
+    if args.command == "push-test":
+        return cmd_push_test(cfg)
     if args.command == "list":
         return cmd_list(cfg)
     if args.command == "preview":

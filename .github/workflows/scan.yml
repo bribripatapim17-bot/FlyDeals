@@ -15,6 +15,10 @@ on:
       limit:
         description: "Nombre max de requetes Google"
         default: "45"
+      push_test:
+        description: "Envoyer seulement une notif de test aux telephones abonnes (pas de scan)"
+        type: boolean
+        default: false
 
 concurrency:
   group: flight-scan
@@ -51,9 +55,16 @@ jobs:
           key: flightbot-state-${{ github.run_id }}
           restore-keys: flightbot-state-
 
+      - name: Notif de test
+        if: ${{ inputs.push_test == true }}
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          WEBPUSH_SUBSCRIPTIONS: ${{ secrets.WEBPUSH_SUBSCRIPTIONS }}
+        run: python -m flightbot push-test
+
       # Sans secret DISCORD_BOT_TOKEN (et hors dry-run manuel), le scan est simplement saute : pas d'echec rouge.
       - name: Scanner
-        if: ${{ env.HAS_DISCORD_TOKEN == 'true' || inputs.dry_run == true }}
+        if: ${{ inputs.push_test != true && (env.HAS_DISCORD_TOKEN == 'true' || inputs.dry_run == true) }}
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_USER_ID: ${{ secrets.DISCORD_USER_ID }}
