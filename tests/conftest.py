@@ -10,6 +10,15 @@ from flightbot.planner import Task
 from flightbot.search import Leg, Offer
 
 
+@pytest.fixture(autouse=True)
+def no_registry(monkeypatch):
+    """Aucun test ne joint le vrai registre du site."""
+    import flightbot.webpush as wp
+
+    monkeypatch.setattr(wp, "fetch_registry", lambda site_url, key, timeout=15: [])
+    monkeypatch.setattr(wp, "remove_from_registry", lambda site_url, key, endpoint: None)
+
+
 @pytest.fixture
 def cfg() -> Config:
     return parse_config(

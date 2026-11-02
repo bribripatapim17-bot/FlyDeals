@@ -236,6 +236,14 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px; }
 .chip[aria-pressed="true"] { background: var(--tint); color: #fff; font-weight: 600; }
 .chip:active { opacity: 0.6; }
 .row .dot.big { width: 10px; height: 10px; }
+/* code de secours, replie */
+.advanced { position: relative; }
+.advanced::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--sep); }
+.advanced summary { padding: 11px 16px; font-size: 15px; color: var(--label-2); cursor: pointer; list-style: none; }
+.advanced summary::-webkit-details-marker { display: none; }
+.advanced summary::after { content: "›"; float: right; color: var(--label-3); font-size: 20px; line-height: 1; transition: transform 0.2s; }
+.advanced[open] summary::after { transform: rotate(90deg); }
+.advanced-help { margin: 0 16px 10px; font-size: 13px; color: var(--label-2); }
 .note-inline { margin: 0 16px 12px; padding: 9px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--orange); background: color-mix(in srgb, var(--orange) 14%, transparent); }
 
 /* interrupteur iOS */

@@ -1,5 +1,5 @@
 /* FlyDeals — service worker : appli hors ligne + notifications push. */
-const VERSION = "flydeals-v3";
+const VERSION = "flydeals-v4";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -16,7 +16,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin) return;
+  if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.includes("/api/")) return;
   // Tout en "reseau d'abord" : chaque mise a jour du site (et des donnees) se voit tout de suite ;
   // la derniere copie en cache ne sert que hors ligne. Les donnees sont rangees sans le ?t= anti-cache.
   const key = url.pathname.includes("/data/") ? url.pathname : event.request;

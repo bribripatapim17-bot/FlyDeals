@@ -88,6 +88,7 @@ class Webpush:
     site_url: str = "https://flydeals.pages.dev"
     min_tier: str = "good"  # good | great | error : niveau minimum notifie
     max_per_run: int = 4  # au-dela, une seule notification resume
+    registry: bool = True  # lit les telephones enregistres par l'appli ({site_url}/api/subscriptions)
 
 
 @dataclass

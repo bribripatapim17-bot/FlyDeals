@@ -167,11 +167,49 @@ def test_build_notifiers_webpush(cfg):
     ns, problems = notify.build_notifiers(["webpush"], {}, None, cfg.webpush)
     assert not ns and "VAPID_PRIVATE_KEY" in problems[0]
     ns, problems = notify.build_notifiers(["webpush"], {"VAPID_PRIVATE_KEY": "k", "WEBPUSH_SUBSCRIPTIONS": "[]"}, None, cfg.webpush)
-    assert not ns and "aucun abonnement" in problems[0]
+    assert not ns and "aucun téléphone" in problems[0]
     ns, problems = notify.build_notifiers(
         ["webpush"], {"VAPID_PRIVATE_KEY": "k", "WEBPUSH_SUBSCRIPTIONS": json.dumps(SUB)}, None, cfg.webpush
     )
     assert [n.name for n in ns] == ["webpush"] and not problems
+
+
+# --- registre : l'appli s'enregistre toute seule ---------------------------------------------
+def test_registry_alone_is_enough_and_wins_over_secret(cfg, monkeypatch):
+    fresh = {**SUB, "prefs": {"tiers": ["error"], "dests": [], "origins": []}}
+    other = {**SUB, "endpoint": "https://web.push.apple.com/autre"}
+    monkeypatch.setattr(webpush, "fetch_registry", lambda url, key, timeout=15: webpush.parse_subscriptions(json.dumps([fresh, other])))
+    ns, problems = notify.build_notifiers(["webpush"], {"VAPID_PRIVATE_KEY": "k"}, None, cfg.webpush)
+    assert not problems and len(ns[0]._subs) == 2
+    ns, _ = notify.build_notifiers(["webpush"], {"VAPID_PRIVATE_KEY": "k", "WEBPUSH_SUBSCRIPTIONS": json.dumps(SUB)}, None, cfg.webpush)
+    subs = {s["endpoint"]: s for s in ns[0]._subs}
+    assert len(subs) == 2 and subs[SUB["endpoint"]]["prefs"]["tiers"] == ["error"]
+
+
+def test_registry_down_falls_back_to_secret(cfg, monkeypatch):
+    def down(url, key, timeout=15):
+        raise notify.NotifyError("registre : HTTP 503")
+
+    monkeypatch.setattr(webpush, "fetch_registry", down)
+    ns, problems = notify.build_notifiers(
+        ["webpush"], {"VAPID_PRIVATE_KEY": "k", "WEBPUSH_SUBSCRIPTIONS": json.dumps(SUB)}, None, cfg.webpush
+    )
+    assert [n.name for n in ns] == ["webpush"] and "503" in problems[0]
+
+
+def test_expired_subscription_is_removed_from_registry(cfg, monkeypatch):
+    removed = []
+    monkeypatch.setattr(webpush, "fetch_registry", lambda url, key, timeout=15: webpush.parse_subscriptions(json.dumps(SUB)))
+    monkeypatch.setattr(webpush, "remove_from_registry", lambda url, key, endpoint: removed.append(endpoint))
+    ns, _ = notify.build_notifiers(["webpush"], {"VAPID_PRIVATE_KEY": "k"}, None, cfg.webpush)
+    ns[0]._send_raw = FakeSender(fail={SUB["endpoint"]: 410})
+    with pytest.raises(notify.NotifyError, match="expiré"):
+        ns[0].send_text("coucou")
+    assert removed == [SUB["endpoint"]]
+
+
+def test_registry_key_is_stable_and_tolerant():
+    assert webpush.registry_key("abc") == webpush.registry_key(" VAPID_PRIVATE_KEY=abc\n") != webpush.registry_key("abd")
 
 
 # --- preferences choisies dans l'appli ---------------------------------------------------

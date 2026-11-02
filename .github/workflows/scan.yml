@@ -88,10 +88,33 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: |
+          WR="npx --yes wrangler@4"
           # cree le projet la premiere fois (sans effet s'il existe deja)
-          npx --yes wrangler@4 pages project create "$CF_PAGES_PROJECT" --production-branch=main || true
-          npx --yes wrangler@4 pages deploy site --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
+          $WR pages project create "$CF_PAGES_PROJECT" --production-branch=main >/dev/null 2>&1 || true
+
+          # Registre des telephones (Cloudflare KV) : l'appli s'y enregistre toute seule, le bot le lit.
+          kv_id() { $WR kv namespace list 2>/dev/null | jq -r '.[] | select(.title=="flydeals-subs") | .id' 2>/dev/null; }
+          ID="$(kv_id)"
+          if [ -z "$ID" ]; then $WR kv namespace create flydeals-subs || true; ID="$(kv_id)"; fi
+          if [ -n "$ID" ]; then
+            {
+              echo "name = \"$CF_PAGES_PROJECT\""
+              echo 'pages_build_output_dir = "site"'
+              echo 'compatibility_date = "2026-10-01"'
+              echo '[[kv_namespaces]]'
+              echo 'binding = "SUBS"'
+              echo "id = \"$ID\""
+            } > wrangler.toml
+            # cle de lecture du bot = derivee de VAPID_PRIVATE_KEY (jamais affichee)
+            python -c "import os; from flightbot.webpush import registry_key; print(registry_key(os.environ['VAPID_PRIVATE_KEY']), end='')" \
+              | $WR pages secret put SUBS_READ_KEY --project-name="$CF_PAGES_PROJECT" >/dev/null \
+              || echo "::warning::Impossible d'enregistrer la cle du registre sur Cloudflare."
+          else
+            echo "::warning::Registre des telephones indisponible : le jeton Cloudflare n'a pas le droit 'Workers KV Storage: Edit'. L'appli affichera 'Pas encore relie au bot'."
+          fi
+          $WR pages deploy site --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
 
       - name: Sauvegarder l'etat
         if: always()

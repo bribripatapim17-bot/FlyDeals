@@ -445,20 +445,32 @@ def build_notifiers(
     for ch in channels:
         if ch == "webpush":
             key, raw_subs = env.get("VAPID_PRIVATE_KEY"), env.get("WEBPUSH_SUBSCRIPTIONS") or ""
-            if not key or not raw_subs.strip():
-                problems.append("webpush: VAPID_PRIVATE_KEY et/ou WEBPUSH_SUBSCRIPTIONS manquant")
+            settings = webpush_settings or Webpush()
+            if not key:
+                problems.append("webpush: VAPID_PRIVATE_KEY manquant")
                 continue
-            from .webpush import WebPushNotifier, parse_subscriptions  # import tardif (evite un cycle)
+            from . import webpush  # import tardif (evite un cycle)
 
+            pasted, registered = [], []
             try:
-                subs = parse_subscriptions(raw_subs)
+                pasted = webpush.parse_subscriptions(raw_subs)
             except NotifyError as exc:
-                problems.append(f"webpush: {exc}")
-                continue
+                problems.append(f"webpush: WEBPUSH_SUBSCRIPTIONS ignoré : {exc}")
+            if settings.registry:
+                try:
+                    registered = webpush.fetch_registry(settings.site_url, key)
+                except NotifyError as exc:
+                    problems.append(f"webpush: {exc}")
+            subs = webpush.merge_subscriptions(pasted, registered)
             if not subs:
-                problems.append("webpush: aucun abonnement valide dans WEBPUSH_SUBSCRIPTIONS")
-            else:
-                notifiers.append(WebPushNotifier(key, subs, webpush_settings or Webpush()))
+                problems.append("webpush: aucun téléphone abonné (active les notifications dans l'appli)")
+                continue
+            log.info("web push : %d appareil(s) (%d du registre, %d du secret)", len(subs), len(registered), len(pasted))
+            on_expired = None
+            if settings.registry:
+                def on_expired(sub, _url=settings.site_url, _key=key):
+                    webpush.remove_from_registry(_url, _key, sub["endpoint"])
+            notifiers.append(webpush.WebPushNotifier(key, subs, settings, on_expired=on_expired))
         elif ch == "discord_channels":
             slots = dict(discord_channels or {})
             if not env.get("DISCORD_BOT_TOKEN"):

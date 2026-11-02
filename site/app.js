@@ -14,6 +14,7 @@ const ICON = {
   bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5a6 6 0 0 0-6 6v3.6L4.3 15c-.4.7.1 1.5.9 1.5h13.6c.8 0 1.3-.8.9-1.5L18 12.1V8.5a6 6 0 0 0-6-6zM9.5 18.5a2.5 2.5 0 0 0 5 0z"/></svg>`,
   chart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 19h16v1.8H4zM5.5 11h3v6.5h-3zm5-4h3v10.5h-3zm5 2.5h3v8h-3z"/></svg>`,
   route: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3a3 3 0 0 1 3 3c0 2-3 5-3 5S3 8 3 6a3 3 0 0 1 3-3zm12 10a3 3 0 0 1 3 3c0 2-3 5-3 5s-3-3-3-5a3 3 0 0 1 3-3zM6 13h6.5a2.5 2.5 0 0 0 0-5H11V6.5h1.5a4 4 0 0 1 0 8H6z"/></svg>`,
+  link: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>`,
   pin: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5A2.5 2.5 0 1 0 12 11.5a2.5 2.5 0 0 0 0-5z"/></svg>`,
 };
 
@@ -263,7 +264,7 @@ function loadPrefs() {
 }
 function savePrefs() {
   try {
-    localStorage.setItem("flydeals-prefs", JSON.stringify({ ...state.prefs, dirty: state.prefsDirty }));
+    localStorage.setItem("flydeals-prefs", JSON.stringify(state.prefs));
   } catch (_) { /* rien */ }
 }
 /** Ce qui part dans le code d'abonnement (une liste vide = tout). */
@@ -306,9 +307,9 @@ function renderPrefs() {
     (p.allOrigins ? "" : chipsBlock("Aéroports", origins, p.origins, "data-origin"));
 }
 function onPrefsChange() {
-  state.prefsDirty = true;
   savePrefs();
   renderPrefs();
+  state.reg = null;  // renderNotif relance la liaison avec les nouveaux choix
   renderNotif();
 }
 function bindPrefs() {
@@ -435,8 +436,8 @@ async function renderNotif() {
     foot.textContent = "Côté bot, le secret VAPID_PRIVATE_KEY manque ou est illisible.";
     return;
   }
-  const reg = await swRegistration();
-  if (!reg) {
+  const swReg = await swRegistration();
+  if (!swReg) {
     box.innerHTML = notifState("Notifications", "Démarrage…");
     foot.textContent = "Le moteur de l'appli démarre (première ouverture). Si ça dure, ferme complètement FlyDeals et rouvre-le.";
     if (!renderNotif._waiting && "serviceWorker" in navigator) {
@@ -445,7 +446,7 @@ async function renderNotif() {
     }
     return;
   }
-  const sub = await reg.pushManager.getSubscription();
+  const sub = await swReg.pushManager.getSubscription();
   if (!sub || Notification.permission !== "granted") {
     const denied = Notification.permission === "denied";
     box.innerHTML = notifState("Notifications", denied ? "Bloquées" : "Désactivées") +
@@ -457,26 +458,31 @@ async function renderNotif() {
     return;
   }
   const code = JSON.stringify({ ...sub.toJSON(), prefs: prefsForCode() });
-  box.innerHTML = notifState("Notifications", "Activées", "var(--green)") + `
-    ${state.prefsDirty ? `<p class="note-inline">Tes choix ont changé : recopie ton code dans GitHub pour qu'ils comptent.</p>` : ""}
-    <ol class="steps">
-      <li>Touche <b>Copier mon code</b>.</li>
-      <li>Ouvre <a href="${REPO_ENV_SECRETS}" target="_blank" rel="noopener">GitHub → Environments</a> → <b>DISCORD_BOT_TOKEN</b>.</li>
-      <li><b>Add environment secret</b> : nom <b>WEBPUSH_SUBSCRIPTIONS</b>, colle le code.</li>
-    </ol>
-    <textarea class="sub-code" id="notif-code" readonly>${esc(code)}</textarea>
-    <div class="row"><button class="row-action" id="notif-copy" type="button">Copier mon code</button></div>
-    <div class="row"><button class="row-action" id="notif-test" type="button">Tester sur ce téléphone</button></div>`;
-  foot.textContent = "Le bot doit connaître ton appareil et tes choix : recopie le code après chaque changement de choix (le secret WEBPUSH_SUBSCRIPTIONS se remplace avec le crayon). Plusieurs appareils : [code1, code2].";
+  const reg = state.reg || {};
+  const linked = reg.ok
+    ? iconRow("var(--green)", ICON.link, "Relié au bot", `appareil ${esc(reg.device || "")}`)
+    : reg.error
+      ? iconRow("var(--red)", ICON.link, "Pas encore relié au bot", esc(reg.error))
+      : iconRow("var(--label-3)", ICON.link, "Liaison avec le bot…", "");
+  box.innerHTML = notifState("Notifications", "Activées", "var(--green)") + linked + `
+    <div class="row"><button class="row-action" id="notif-test" type="button">Tester sur ce téléphone</button></div>
+    ${reg.error ? `<div class="row"><button class="row-action" id="notif-retry" type="button">Réessayer la liaison</button></div>` : ""}
+    <details class="advanced">
+      <summary>Code de secours</summary>
+      <p class="advanced-help">Inutile d'habitude : l'appli se relie toute seule. Seulement si la liaison échoue, copie ce code dans
+        <a href="${REPO_ENV_SECRETS}" target="_blank" rel="noopener">GitHub → Environments</a> → <b>DISCORD_BOT_TOKEN</b> → secret <b>WEBPUSH_SUBSCRIPTIONS</b>.</p>
+      <textarea class="sub-code" id="notif-code" readonly>${esc(code)}</textarea>
+      <div class="row"><button class="row-action" id="notif-copy" type="button">Copier le code</button></div>
+    </details>`;
+  foot.textContent = reg.ok
+    ? "Tes choix ci-dessous sont envoyés au bot automatiquement. Il passe toutes les 2 h."
+    : "L'appli prévient le bot qu'il doit t'écrire sur ce téléphone, avec tes choix ci-dessous.";
+  if (!reg.ok && !reg.busy && !reg.error) linkDevice(sub);
+  $("#notif-retry")?.addEventListener("click", () => linkDevice(sub, true));
   $("#notif-copy").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(code);
       toast("Code copié");
-      if (state.prefsDirty) {
-        state.prefsDirty = false;
-        savePrefs();
-        renderNotif();
-      }
     } catch (_) {
       const area = $("#notif-code");
       area.focus();
@@ -485,8 +491,39 @@ async function renderNotif() {
     }
   });
   $("#notif-test").addEventListener("click", () =>
-    reg.showNotification("✈️ FlyDeals", { body: "Les notifications marchent sur ce téléphone.", icon: "icons/icon-192.png", tag: "flydeals-test" })
+    swReg.showNotification("✈️ FlyDeals", { body: "Les notifications marchent sur ce téléphone.", icon: "icons/icon-192.png", tag: "flydeals-test" })
   );
+}
+
+// ---------------------------------------------------------------- liaison avec le bot (registre du site)
+const LINK_KEY = "flydeals-linked";
+/** Enregistre ce telephone (et ses choix) aupres du bot. Ne renvoie que si l'adresse ou les choix ont change, ou toutes les 12 h. */
+async function linkDevice(sub, force = false) {
+  const subscription = sub.toJSON();
+  const prefs = prefsForCode();
+  const sig = JSON.stringify([subscription.endpoint, prefs]);
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(LINK_KEY) || "null"); } catch (_) { /* rien */ }
+  if (!force && last && last.sig === sig && hoursSince(last.at) < 12) {
+    state.reg = { ok: true, device: last.device };
+    return renderNotif();
+  }
+  state.reg = { busy: true };
+  try {
+    const res = await fetch("api/subscribe", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ subscription, prefs }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error(data.error || `erreur ${res.status}`);
+    state.reg = { ok: true, device: data.device };
+    try { localStorage.setItem(LINK_KEY, JSON.stringify({ sig, at: data.updated, device: data.device })); } catch (_) { /* rien */ }
+    if (force) toast("Relié au bot");
+  } catch (err) {
+    state.reg = { error: navigator.onLine === false ? "hors ligne" : err.message || "réseau" };
+  }
+  renderNotif();
 }
 
 async function subscribe(key) {
@@ -533,8 +570,7 @@ function bind() {
 
 restore();
 state.prefs = loadPrefs();
-state.prefsDirty = Boolean(state.prefs.dirty);
-delete state.prefs.dirty;
+delete state.prefs.dirty;  // ancien indicateur « code a recopier »
 bind();
 bindPrefs();
 syncMenus();

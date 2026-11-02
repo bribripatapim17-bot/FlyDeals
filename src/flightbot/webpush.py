@@ -1,18 +1,23 @@
-"""Notifications du site (PWA) envoyees sans serveur.
+"""Notifications du site (PWA).
 
 - Une paire de cles VAPID : la privee est un secret (VAPID_PRIVATE_KEY), la publique est donnee au site.
-- Les abonnements (un par telephone) sont copies depuis le site vers le secret WEBPUSH_SUBSCRIPTIONS
-  (un objet JSON, ou une liste d'objets pour plusieurs appareils). Chaque abonnement peut porter ses
-  preferences, choisies dans l'appli : {"prefs": {"tiers": [...], "dests": [...], "origins": [...]}}.
+- Les abonnements (un par telephone) viennent du registre du site : l'appli s'y enregistre toute seule
+  (Cloudflare KV via /api/subscribe) et le bot le lit avec une cle derivee de la cle VAPID. En secours,
+  le secret WEBPUSH_SUBSCRIPTIONS (un objet JSON ou une liste) est toujours lu.
+  Chaque abonnement peut porter ses preferences : {"prefs": {"tiers": [...], "dests": [...], "origins": [...]}}.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import re
 from typing import Callable
+
+import requests
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -103,6 +108,53 @@ def device_id(sub: dict) -> str:
     return "…" + sub["endpoint"].rstrip("/")[-6:]
 
 
+def registry_key(private_key: str) -> str:
+    """Cle d'acces du bot au registre : derivee de la cle VAPID (aucun secret de plus a copier)."""
+    return hmac.new(clean_key(private_key).encode(), b"flydeals-subs", hashlib.sha256).hexdigest()
+
+
+def fetch_registry(site_url: str, private_key: str, timeout: int = 15) -> list[dict]:
+    """Telephones enregistres par l'appli. Leve NotifyError si le registre est injoignable ou refuse."""
+    try:
+        res = requests.get(
+            f"{site_url}/api/subscriptions",
+            headers={"Authorization": f"Bearer {registry_key(private_key)}"},
+            timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        raise NotifyError(f"registre injoignable ({type(exc).__name__})") from exc
+    if res.status_code != 200:
+        try:
+            reason = res.json().get("error")
+        except ValueError:
+            reason = None
+        raise NotifyError(f"registre : HTTP {res.status_code}" + (f" ({reason})" if reason else ""))
+    items = res.json().get("subscriptions") or []
+    return parse_subscriptions(json.dumps(items))
+
+
+def remove_from_registry(site_url: str, private_key: str, endpoint: str) -> None:
+    """Retire un abonnement expire du registre (sans echec si le registre ne repond pas)."""
+    try:
+        requests.delete(
+            f"{site_url}/api/subscriptions",
+            params={"id": hashlib.sha256(endpoint.encode()).hexdigest()},
+            headers={"Authorization": f"Bearer {registry_key(private_key)}"},
+            timeout=15,
+        )
+    except requests.RequestException:
+        pass
+
+
+def merge_subscriptions(*groups: list[dict]) -> list[dict]:
+    """Un abonnement par adresse push ; le dernier groupe l'emporte (le registre est le plus a jour)."""
+    merged: dict[str, dict] = {}
+    for group in groups:
+        for sub in group:
+            merged[sub["endpoint"]] = sub
+    return list(merged.values())
+
+
 def wants(sub: dict, deal: Deal, settings: Webpush) -> bool:
     """Cet appareil veut-il etre notifie de ce deal ?"""
     p = sub.get("prefs") or {}
@@ -136,13 +188,21 @@ def deal_notification(deal: Deal, cfg: Config) -> dict:
 class WebPushNotifier:
     name = "webpush"
 
-    def __init__(self, private_key: str, subscriptions: list[dict], settings: Webpush, sender: Callable | None = None):
+    def __init__(
+        self,
+        private_key: str,
+        subscriptions: list[dict],
+        settings: Webpush,
+        sender: Callable | None = None,
+        on_expired: Callable[[dict], None] | None = None,
+    ):
         if sender is None:
             from pywebpush import webpush as sender  # import tardif : dependance lourde
         self._key = clean_key(private_key)
         self._subs = subscriptions
         self._settings = settings
         self._send_raw = sender
+        self._on_expired = on_expired
 
     def _push_one(self, sub: dict, payload: dict, urgent: bool) -> str | None:
         """Envoie a un appareil. Renvoie None si OK, sinon la raison de l'echec."""
@@ -160,6 +220,8 @@ class WebPushNotifier:
         except Exception as exc:  # pywebpush.WebPushException ou reseau
             status = getattr(getattr(exc, "response", None), "status_code", None)
             if status in (404, 410):
+                if self._on_expired:
+                    self._on_expired(sub)
                 return "abonnement expiré (réactive les notifs dans le site et recopie le code)"
             return f"échec {status or type(exc).__name__}"
 
