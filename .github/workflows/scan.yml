@@ -103,10 +103,9 @@ jobs:
           # cree le projet la premiere fois (sans effet s'il existe deja)
           $WR pages project create "$CF_PAGES_PROJECT" --production-branch=main >/dev/null 2>&1 || true
 
-          # Registre des telephones (Cloudflare KV) : l'appli s'y enregistre toute seule, le bot le lit.
-          kv_id() { $WR kv namespace list 2>/dev/null | jq -r '.[] | select(.title=="flydeals-subs") | .id' 2>/dev/null; }
-          ID="$(kv_id)"
-          if [ -z "$ID" ]; then $WR kv namespace create flydeals-subs || true; ID="$(kv_id)"; fi
+          # Registre des telephones (Cloudflare KV « flydeals-subs », cree une fois via le connecteur Cloudflare) :
+          # l'appli s'y enregistre toute seule, le bot le lit. Variable de depot FLYDEALS_KV_ID pour en changer.
+          ID="${{ vars.FLYDEALS_KV_ID || '5b86e41b71d94c339454d4fbb4b11a52' }}"
           if [ -n "$ID" ]; then
             {
               echo "name = \"$CF_PAGES_PROJECT\""
@@ -120,10 +119,13 @@ jobs:
             python -c "import os; from flightbot.webpush import registry_key; print(registry_key(os.environ['VAPID_PRIVATE_KEY']), end='')" \
               | $WR pages secret put SUBS_READ_KEY --project-name="$CF_PAGES_PROJECT" >/dev/null \
               || echo "::warning::Impossible d'enregistrer la cle du registre sur Cloudflare."
-          else
-            echo "::warning::Registre des telephones indisponible : le jeton Cloudflare n'a pas le droit 'Workers KV Storage: Edit'. L'appli affichera 'Pas encore relie au bot'."
           fi
-          $WR pages deploy site --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
+          if ! $WR pages deploy site --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true; then
+            # le site doit rester publie meme si le registre pose probleme
+            echo "::warning::Publication avec le registre refusee : nouvel essai sans le registre des telephones."
+            rm -f wrangler.toml
+            $WR pages deploy site --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
+          fi
 
       - name: Sauvegarder l'etat
         if: always()
