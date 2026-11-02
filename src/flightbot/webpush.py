@@ -123,14 +123,17 @@ def fetch_registry(site_url: str, private_key: str, timeout: int = 15) -> list[d
         )
     except requests.RequestException as exc:
         raise NotifyError(f"registre injoignable ({type(exc).__name__})") from exc
+    try:
+        data = res.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):  # ex. page HTML : le site publie n'a pas encore le registre
+        raise NotifyError(f"registre absent du site (HTTP {res.status_code}, réponse non JSON)")
     if res.status_code != 200:
-        try:
-            reason = res.json().get("error")
-        except ValueError:
-            reason = None
+        reason = data.get("error")
         raise NotifyError(f"registre : HTTP {res.status_code}" + (f" ({reason})" if reason else ""))
-    items = res.json().get("subscriptions") or []
-    return parse_subscriptions(json.dumps(items))
+    items = data.get("subscriptions")
+    return parse_subscriptions(json.dumps(items if isinstance(items, list) else []))
 
 
 def remove_from_registry(site_url: str, private_key: str, endpoint: str) -> None:

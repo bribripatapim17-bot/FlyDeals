@@ -88,6 +88,8 @@ def test_vapid_keys_roundtrip():
     assert len(webpush._b64url(b"x" * 65)) == len(public)  # point non compresse : 65 octets
 
 
+REAL_FETCH_REGISTRY = webpush.fetch_registry  # garde l'original : conftest le remplace pendant les tests
+
 SUB = {"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": "P", "auth": "A"}, "expirationTime": None}
 
 
@@ -261,3 +263,37 @@ def test_webpush_config_is_validated():
     assert cfg.webpush.site_url == "https://x.pages.dev" and cfg.webpush.min_tier == "great"
     with pytest.raises(ConfigError):
         parse_config({**base, "webpush": {"min_tier": "mega"}})
+
+
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        if isinstance(self._body, str):
+            raise ValueError("pas du JSON")
+        return self._body
+
+
+@pytest.mark.parametrize("status,body,match", [
+    (200, "<!doctype html><html>", "non JSON"),     # site publie sans le registre : renvoie la page d'accueil
+    (503, {"ok": False, "error": "registre non configuré"}, "503"),
+    (401, {"ok": False, "error": "accès refusé"}, "401"),
+])
+def test_fetch_registry_never_crashes_on_odd_answers(monkeypatch, status, body, match):
+    monkeypatch.setattr(webpush.requests, "get", lambda *a, **k: FakeResponse(status, body))
+    with pytest.raises(notify.NotifyError, match=match):
+        REAL_FETCH_REGISTRY("https://x.pages.dev", "k")
+
+
+def test_fetch_registry_reads_subscriptions(monkeypatch):
+    seen = {}
+
+    def fake_get(url, headers, timeout):
+        seen.update(url=url, auth=headers["Authorization"])
+        return FakeResponse(200, {"ok": True, "subscriptions": [{"id": "x", **SUB}, {"bidon": 1}]})
+
+    monkeypatch.setattr(webpush.requests, "get", fake_get)
+    subs = REAL_FETCH_REGISTRY("https://x.pages.dev", "k")
+    assert [s["endpoint"] for s in subs] == [SUB["endpoint"]]
+    assert seen["url"] == "https://x.pages.dev/api/subscriptions" and seen["auth"] == f"Bearer {webpush.registry_key('k')}"
