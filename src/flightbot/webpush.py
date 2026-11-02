@@ -73,12 +73,23 @@ def _codes(value) -> list[str]:
     return sorted({str(v).strip().upper() for v in value if _IATA.match(str(v).strip().upper())})
 
 
+def _stations(value) -> list[str]:
+    """Noms de gares de l'open data SNCF (ex. « MARSEILLE ST CHARLES »)."""
+    if not isinstance(value, list):
+        return []
+    return sorted({str(v).strip()[:60] for v in value if str(v).strip()})[:200]
+
+
 def _prefs(raw) -> dict:
     """Preferences d'un appareil. `tiers` = None : pas choisi -> regle par defaut de config.yaml."""
     raw = raw if isinstance(raw, dict) else {}
     tiers = raw.get("tiers")
     tiers = [t for t in TIER_KEYS if t in tiers] if isinstance(tiers, list) else None
-    return {"tiers": tiers, "dests": _codes(raw.get("dests")), "origins": _codes(raw.get("origins"))}
+    trains = raw.get("trains") if isinstance(raw.get("trains"), dict) else {}
+    return {
+        "tiers": tiers, "dests": _codes(raw.get("dests")), "origins": _codes(raw.get("origins")),
+        "trains": {"max": trains.get("max") is True, "dests": _stations(trains.get("dests"))},
+    }
 
 
 def parse_subscriptions(raw: str) -> list[dict]:
@@ -265,6 +276,23 @@ class WebPushNotifier:
                     sent += 1
             log.info("web push %s : %d notif envoyee(s) sur %d", device_id(sub), sent, len(batch))
         self._conclude(attempts, problems)
+
+    def send_each(self, make_payload: Callable[[dict], dict | None]) -> int:
+        """Une notif sur mesure par appareil (None = rien pour lui). Renvoie le nombre d'appareils notifies."""
+        sent, attempts, problems = 0, 0, []
+        for sub in self._subs:
+            payload = make_payload(sub)
+            if payload is None:
+                continue
+            attempts += 1
+            problem = self._push_one(sub, payload, False)
+            log.info("web push %s : %s", device_id(sub), problem or "notif envoyee")
+            if problem:
+                problems.append(problem)
+            else:
+                sent += 1
+        self._conclude(attempts, problems)
+        return sent
 
     def send_text(self, text: str, urgent: bool = False) -> None:
         payload = {"title": "✈️ FlyDeals", "body": text[:180], "url": f"{self._settings.site_url}/", "tag": "flydeals-info"}

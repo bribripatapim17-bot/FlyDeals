@@ -94,7 +94,7 @@ SUB = {"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": "P", "au
 
 
 def test_parse_subscriptions_accepts_one_or_many_and_skips_junk():
-    no_prefs = {"tiers": None, "dests": [], "origins": []}
+    no_prefs = {"tiers": None, "dests": [], "origins": [], "trains": {"max": False, "dests": []}}
     assert webpush.parse_subscriptions(json.dumps(SUB)) == [{"endpoint": SUB["endpoint"], "keys": SUB["keys"], "prefs": no_prefs}]
     many = webpush.parse_subscriptions(json.dumps([SUB, {"endpoint": "http://insecure"}, {"nope": 1}, SUB]))
     assert len(many) == 2
@@ -218,7 +218,7 @@ def test_registry_key_is_stable_and_tolerant():
 def test_prefs_are_parsed_and_sanitized():
     raw = {**SUB, "prefs": {"tiers": ["error", "great", "bidon"], "dests": ["lis", "BKK", "trop-long", 3], "origins": "pas une liste"}}
     sub = webpush.parse_subscriptions(json.dumps(raw))[0]
-    assert sub["prefs"] == {"tiers": ["great", "error"], "dests": ["BKK", "LIS"], "origins": []}
+    assert sub["prefs"] == {"tiers": ["great", "error"], "dests": ["BKK", "LIS"], "origins": [], "trains": {"max": False, "dests": []}}
 
 
 def test_device_prefs_filter_tiers_destinations_and_origins(cfg):

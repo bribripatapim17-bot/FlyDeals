@@ -32,11 +32,15 @@ export function cleanEndpoint(raw) {
 
 const codes = (v) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim().toUpperCase()).filter((x) => CODE.test(x)))].slice(0, 200).sort() : []);
 
+const stations = (v) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim().slice(0, 60)).filter(Boolean))].slice(0, 200).sort() : []);
+
 /** Meme regles que flightbot.webpush._prefs : tiers absent = regle par defaut du bot. */
 export function cleanPrefs(raw) {
   const p = raw && typeof raw === "object" ? raw : {};
   const out = { dests: codes(p.dests), origins: codes(p.origins) };
   if (Array.isArray(p.tiers)) out.tiers = TIERS.filter((t) => p.tiers.includes(t));
+  const t = p.trains && typeof p.trains === "object" ? p.trains : {};
+  out.trains = { max: t.max === true, dests: stations(t.dests) };
   return out;
 }
 

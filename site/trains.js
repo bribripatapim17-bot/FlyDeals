@@ -1,0 +1,320 @@
+/* TrainDeals : le mode « Trains » de l'appli (meme coquille, autre ambiance).
+   Donnees : data/trains.json, produit par le bot a partir de l'open data officiel SNCF (tgvmax + tarifs).
+   S'appuie sur les outils d'app.js : $, esc, state, show, toast, ago, savePrefs, renderNotif, switchRow, chipsBlock. */
+(() => {
+  const T = { data: null, seg: "max", dest: "", when: "", limit: 60, loading: null };
+  const SNCF = "https://www.sncf-connect.com/";
+  const WEEK = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+  const TRAIN_VIEWS = ["trains", "tmap", "tsettings"];
+
+  // France metropolitaine simplifiee (lon, lat) pour la carte
+  const FRANCE = [
+    [2.54, 51.09], [3.3, 50.8], [4.2, 50.3], [4.85, 50.15], [5.8, 49.55], [6.37, 49.46], [7.6, 49.05], [8.23, 48.97],
+    [7.6, 47.58], [6.85, 47.4], [6.1, 46.6], [5.97, 46.2], [6.8, 46.4], [7.0, 45.9], [6.62, 45.1], [7.0, 44.2],
+    [7.53, 43.78], [6.93, 43.48], [6.2, 43.1], [5.4, 43.2], [4.6, 43.4], [3.9, 43.5], [3.1, 42.9], [3.17, 42.43],
+    [1.73, 42.5], [0.7, 42.8], [-0.8, 42.95], [-1.78, 43.36], [-1.45, 44.6], [-1.2, 45.7], [-1.6, 46.4],
+    [-2.2, 47.1], [-2.75, 47.5], [-4.4, 47.8], [-4.78, 48.35], [-4.0, 48.7], [-3.0, 48.8], [-2.0, 48.65],
+    [-1.6, 48.65], [-1.95, 49.72], [-1.25, 49.7], [-0.2, 49.3], [0.2, 49.47], [1.0, 49.92], [1.6, 50.2], [1.62, 50.9],
+  ];
+  const K = 40;
+  const proj = ([lat, lon]) => [((lon + 5.3) * 0.69 * K).toFixed(1), ((51.4 - lat) * K).toFixed(1)];
+
+  const name = (code) => T.data?.destinations?.[code]?.name || code;
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const hm = (min) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
+  function dayLabel(day) {
+    const d = new Date(`${day}T12:00:00`);
+    const today = iso(new Date());
+    const tomorrow = iso(new Date(Date.now() + 864e5));
+    const base = `${WEEK[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    return day === today ? `Aujourd'hui · ${base}` : day === tomorrow ? `Demain · ${base}` : base;
+  }
+  function inWhen(day) {
+    if (!T.when) return true;
+    const now = new Date();
+    const today = iso(now);
+    if (T.when === "today") return day === today;
+    if (T.when === "tomorrow") return day === iso(new Date(Date.now() + 864e5));
+    if (T.when === "week") return day >= today && day <= iso(new Date(Date.now() + 6 * 864e5));
+    // week-end : le prochain samedi + dimanche (celui en cours si on y est)
+    const dow = now.getDay();
+    const sat = new Date(now);
+    sat.setDate(now.getDate() + (dow === 0 ? -1 : 6 - dow));
+    const sun = new Date(sat);
+    sun.setDate(sat.getDate() + 1);
+    return day >= today && (day === iso(sat) || day === iso(sun));
+  }
+
+  // ------------------------------------------------------------ donnees
+  async function load(manual = false) {
+    if (T.loading) return T.loading;
+    const btn = $("#refresh");
+    btn.classList.add("spin");
+    T.loading = (async () => {
+      try {
+        const res = await fetch(`data/trains.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        T.data = await res.json();
+        fillDests();
+        renderAll();
+        if (manual) toast("À jour");
+      } catch (err) {
+        setStatus("dot bad", T.data ? "Hors ligne · touche pour réessayer" : "Trains pas encore disponibles · touche pour réessayer");
+        if (manual) toast("Impossible de charger");
+        console.error(err);
+      } finally {
+        btn.classList.remove("spin");
+        T.loading = null;
+      }
+    })();
+    return T.loading;
+  }
+
+  function setStatus(cls, txt) {
+    const el = $("#trains-status");
+    el.querySelector(".dot").className = cls;
+    el.querySelector(".txt").textContent = txt;
+  }
+
+  function fillDests() {
+    const sel = $("#tdest");
+    const items = Object.entries(T.data.destinations).sort((a, b) => a[1].name.localeCompare(b[1].name, "fr"));
+    sel.innerHTML = `<option value="">Toutes les destinations</option>` +
+      items.map(([code, d]) => `<option value="${esc(code)}">${esc(d.name)}${d.direct ? "" : " (via Paris)"}</option>`).join("");
+    if (T.dest && !T.data.destinations[T.dest]) T.dest = "";
+    sel.value = T.dest;
+  }
+
+  // ------------------------------------------------------------ liste
+  /** Trains pas encore partis (les donnees datent du matin). */
+  function upcoming() {
+    const now = new Date();
+    const today = iso(now);
+    const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    return (T.data?.trips || []).filter((t) => t.date > today || (t.date === today && t.dep > hhmm));
+  }
+  function trips() {
+    return upcoming().filter((t) => (T.seg === "max" ? t.max : !t.via) && (!T.dest || t.to === T.dest) && inWhen(t.date));
+  }
+
+  function priceHtml(t) {
+    if (t.max) return `<span class="t-price">0 €</span>`;
+    const f = T.data.destinations[t.to]?.fares || {};
+    const lo = f.normal?.[0] ?? f.avantage?.[0];
+    return lo !== undefined ? `<span class="t-price"><small>dès</small>${lo} €</span>` : `<span class="t-price"><small>prix</small>SNCF</span>`;
+  }
+
+  function card(t) {
+    const f = T.data.destinations[t.to]?.fares || {};
+    const mid = t.via ? `via Paris · ${hm(t.wait)} d'attente` : "direct";
+    const badges = [];
+    if (t.max) badges.push(`<span class="t-badge free">Place MAX JEUNE dispo</span>`);
+    if (f.jeune) badges.push(`<span class="t-badge jeune">Élève, étudiant, apprenti : ${f.jeune[0]} €</span>`);
+    if (!t.max && f.normal) badges.push(`<span class="t-badge">Plein tarif ${f.normal[0]}–${f.normal[1]} €</span>`);
+    const legs = t.legs ? ` · trains ${t.legs.map((l) => esc(l.train)).join(" + ")}` : ` · train ${esc(t.train)}`;
+    return `<a class="t-card" href="${SNCF}" target="_blank" rel="noopener" aria-label="Réserver Nancy → ${esc(name(t.to))} sur SNCF Connect">
+      <div class="t-head"><span class="t-to">Nancy → ${esc(name(t.to))}</span>${priceHtml(t)}</div>
+      <div class="t-line"><span>${t.dep}</span><i><b>${mid}</b></i><span>${t.arr}</span></div>
+      <p class="t-meta">${hm(t.min)}${legs}</p>
+      ${badges.length ? `<div class="t-badges">${badges.join("")}</div>` : ""}
+    </a>`;
+  }
+
+  function renderSeg() {
+    const all = upcoming();
+    const n = (fn) => all.filter((t) => fn(t) && (!T.dest || t.to === T.dest) && inWhen(t.date)).length;
+    const items = [["max", "0 € MAX JEUNE", n((t) => t.max)], ["all", "Tous les trains", n((t) => !t.via)]];
+    $("#tseg").innerHTML = items
+      .map(([k, label, c]) => `<button role="tab" data-seg="${k}" aria-selected="${T.seg === k}">${label}<span class="count">${c}</span></button>`)
+      .join("");
+  }
+
+  function renderList() {
+    const list = trips();
+    let html = "";
+    let day = "";
+    for (const t of list.slice(0, T.limit)) {
+      if (t.date !== day) {
+        day = t.date;
+        html += `<p class="t-day">${dayLabel(day)}</p>`;
+      }
+      html += card(t);
+    }
+    if (list.length > T.limit) html += `<button class="t-more" id="tmore" type="button">Voir plus (${list.length - T.limit})</button>`;
+    $("#tlist").innerHTML = html;
+    $("#tempty").hidden = list.length > 0;
+    $("#tmore")?.addEventListener("click", () => { T.limit += 60; renderList(); });
+  }
+
+  // ------------------------------------------------------------ carte
+  function renderMap() {
+    const d = T.data;
+    const home = proj(d.origin.coords);
+    const dests = Object.entries(d.destinations).filter(([, x]) => x.coords);
+    const land = `<path class="land" d="M${FRANCE.map(([lon, lat]) => proj([lat, lon]).join(" ")).join(" L")} Z"/>`;
+    // une ligne par destination directe avec places 0 € ; les correspondances passent par Paris
+    const rails = dests.filter(([, x]) => x.max && x.direct).map(([, x]) => {
+      const [x2, y2] = proj(x.coords);
+      return `<path class="rail" d="M${home.join(" ")} L${x2} ${y2}"/>`;
+    }).join("");
+    const BIG = ["PARIS", "LYON", "MARSEILLE", "BORDEAUX", "NANTES", "RENNES", "LILLE", "TOULOUSE", "MONTPELLIER", "STRASBOURG", "NICE", "BREST", "DIJON"];
+    const top = new Set(dests.filter(([c]) => BIG.some((b) => c.startsWith(b))).map(([c]) => c));
+    const labelled = new Set();
+    const stops = dests.map(([code, x]) => {
+      const [cx, cy] = proj(x.coords);
+      const r = x.max ? Math.min(9, 2.6 + Math.sqrt(x.max) * 0.9) : 2.2;
+      return `<circle class="stop ${x.max ? "" : "dim"}" cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" data-dest="${esc(code)}"><title>${esc(x.name)}${x.max ? ` · ${x.max} places 0 €` : ""}</title></circle>` +
+        (top.has(code) && !labelled.has(x.name.split(" ")[0]) && labelled.add(x.name.split(" ")[0]) ? `<text x="${(+cx + r + 3).toFixed(1)}" y="${(+cy + 3.5).toFixed(1)}">${esc(x.name.split(" ")[0])}</text>` : "");
+    }).join("");
+    $("#tmap").innerHTML = `<svg viewBox="0 0 430 400" role="img" aria-label="Carte des destinations depuis Nancy">
+        ${land}${rails}${stops}
+        <circle class="home" cx="${home[0]}" cy="${home[1]}" r="5.5"/><text x="${(+home[0] + 8).toFixed(1)}" y="${(+home[1] + 4).toFixed(1)}">Nancy</text>
+      </svg>
+      <div class="legend"><span><i></i>places 0 € dispo</span><span><i class="dim"></i>pas de place 0 €</span></div>`;
+    const nMax = d.trips.filter((t) => t.max).length;
+    $("#tmap-caption").textContent = `${Object.keys(d.destinations).length} destinations · ${nMax} places 0 € sur 30 jours · touche un point`;
+
+    const rows = Object.entries(d.destinations).sort((a, b) => b[1].max - a[1].max || a[1].name.localeCompare(b[1].name, "fr"));
+    $("#tdests").innerHTML = rows.map(([code, x]) => {
+      const lo = x.fares?.normal?.[0];
+      const sub = [
+        x.max ? `${x.max} place${x.max > 1 ? "s" : ""} 0 € · prochaine ${dayLabel(x.next_max).replace(/^.* · /, "")}` : "pas de place 0 €",
+        x.fastest ? hm(x.fastest) : null,
+        x.direct ? "direct" : "via Paris",
+      ].filter(Boolean).join(" · ");
+      return `<li><span class="t-row" data-dest="${esc(code)}" role="button" tabindex="0">
+        <span class="t">${esc(x.name)}</span><span class="p">${lo !== undefined ? `dès ${lo} €` : ""}</span>
+        <span class="s">${sub}</span>
+      </span></li>`;
+    }).join("");
+  }
+
+  function openDest(code) {
+    T.dest = code;
+    T.seg = T.data.destinations[code]?.max ? "max" : "all";
+    T.when = "";
+    T.limit = 60;
+    $("#tdest").value = code;
+    $("#twhen").value = "";
+    syncMenus();
+    renderSeg();
+    renderList();
+    show("trains");
+  }
+
+  // ------------------------------------------------------------ reglages
+  async function renderSettings() {
+    const p = state.prefs.trains;
+    let status = "";
+    try {
+      const reg = await swRegistration(1500);
+      const sub = reg && (await reg.pushManager.getSubscription());
+      status = sub && Notification.permission === "granted"
+        ? iconRow("var(--green)", ICON.bell, "Ce téléphone", state.reg?.ok ? "relié au bot" : "notifications activées")
+        : `<div class="row"><button class="row-action" id="tnotif-on" type="button">Activer les notifications du téléphone</button></div>`;
+    } catch (_) {
+      status = `<div class="row"><span class="row-main row-sub">Notifications non prises en charge ici.</span></div>`;
+    }
+    $("#tnotif").innerHTML = switchRow("var(--tint)", "Nouvelles places à 0 €", "MAX JEUNE / MAX SENIOR, au départ de Nancy", 'data-tmax="1"', p.max) + status;
+    $("#tnotif-on")?.addEventListener("click", () => setMode("fly", "settings"));
+
+    const dests = Object.entries(T.data?.destinations || {}).sort((a, b) => b[1].max - a[1].max || a[1].name.localeCompare(b[1].name, "fr"));
+    const all = p.dests.length === 0;
+    $("#tpref-dests").innerHTML =
+      switchRow("", "Toutes les destinations", all ? "" : `${p.dests.length} choisie${p.dests.length > 1 ? "s" : ""}`, 'data-tall="1"', all || T.pickDests) +
+      (all && !T.pickDests ? "" : chipsBlock("Directes", dests.filter(([, d]) => d.direct).map(([c, d]) => [c, d.name]), p.dests, "data-tdest") +
+        chipsBlock("Avec correspondance à Paris", dests.filter(([, d]) => !d.direct).map(([c, d]) => [c, d.name]), p.dests, "data-tdest"));
+    if (T.pickDests) $("#tpref-dests [data-tall]").checked = false;
+
+    const d = T.data;
+    $("#tsource").innerHTML = d
+      ? iconRow("var(--tint)", ICON.chart, "Mise à jour SNCF", d.source_updated ? ago(d.source_updated) : "n/c") +
+        iconRow("var(--green)", ICON.route, "Trajets sur 30 jours", d.trips.filter((t) => !t.via).length) +
+        iconRow("var(--orange)", ICON.pin, "Places 0 €", d.trips.filter((t) => t.max).length)
+      : `<div class="row"><span class="row-main row-sub">Pas encore de données.</span></div>`;
+  }
+
+  function onTrainPrefs() {
+    savePrefs();
+    state.reg = null;  // renvoie les choix au bot (liaison geree par renderNotif)
+    renderNotif();
+    renderSettings();
+  }
+
+  // ------------------------------------------------------------ mode
+  function setMode(mode, view) {
+    state.mode = mode;
+    document.body.classList.toggle("mode-train", mode === "train");
+    document.querySelectorAll("[data-mode-switch]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.modeSwitch === mode)));
+    try { localStorage.setItem("flydeals-mode", mode); } catch (_) { /* rien */ }
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      const isDark = (m.getAttribute("media") || "").includes("dark");
+      m.setAttribute("content", mode === "train" ? (isDark ? "#0e1612" : "#f4f1ea") : (isDark ? "#000000" : "#f2f2f7"));
+    });
+    show(view || (mode === "train" ? "trains" : "deals"));
+    if (mode === "train") (T.data ? Promise.resolve() : load()).then(renderSettings);
+  }
+
+  function renderAll() {
+    const d = T.data;
+    const h = d.source_updated ? hoursSince(d.source_updated) : 99;
+    setStatus(`dot ${h < 30 ? "ok" : h < 54 ? "late" : "bad"}`, `Open data SNCF ${d.source_updated ? ago(d.source_updated) : ""} · ${d.trips.filter((t) => t.max).length} places 0 €`);
+    renderSeg();
+    renderList();
+    renderMap();
+    renderSettings();
+  }
+
+  // ------------------------------------------------------------ evenements
+  document.querySelectorAll("[data-mode-switch]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.modeSwitch !== state.mode) setMode(b.dataset.modeSwitch);
+  }));
+  $("#tseg").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    T.seg = b.dataset.seg;
+    T.limit = 60;
+    renderSeg();
+    renderList();
+  });
+  $("#tdest").addEventListener("change", (e) => { T.dest = e.target.value; T.limit = 60; renderSeg(); renderList(); });
+  $("#twhen").addEventListener("change", (e) => { T.when = e.target.value; T.limit = 60; renderSeg(); renderList(); });
+  const pick = (e) => {
+    const el = e.target.closest("[data-dest]");
+    if (el && T.data) openDest(el.dataset.dest);
+  };
+  $("#tmap").addEventListener("click", pick);
+  $("#tdests").addEventListener("click", pick);
+  $("#tdests").addEventListener("keydown", (e) => { if (e.key === "Enter") pick(e); });
+  $("#tnotif").addEventListener("change", (e) => {
+    if (!e.target.dataset.tmax) return;
+    state.prefs.trains.max = e.target.checked;
+    onTrainPrefs();
+  });
+  $("#tpref-dests").addEventListener("change", (e) => {
+    if (!e.target.dataset.tall) return;
+    T.pickDests = !e.target.checked;
+    if (e.target.checked) state.prefs.trains.dests = [];
+    onTrainPrefs();
+  });
+  $("#tpref-dests").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    const set = new Set(state.prefs.trains.dests);
+    set.has(chip.dataset.tdest) ? set.delete(chip.dataset.tdest) : set.add(chip.dataset.tdest);
+    state.prefs.trains.dests = [...set].sort();
+    T.pickDests = set.size === 0;
+    onTrainPrefs();
+  });
+
+  window.TrainDeals = { load, setMode };
+
+  // ------------------------------------------------------------ demarrage
+  const params = new URLSearchParams(location.search);
+  let mode = params.get("mode");
+  if (!mode) {
+    try { mode = localStorage.getItem("flydeals-mode"); } catch (_) { mode = null; }
+  }
+  const v = params.get("view");
+  if (mode === "train" || TRAIN_VIEWS.includes(v)) setMode("train", TRAIN_VIEWS.includes(v) ? v : undefined);
+})();

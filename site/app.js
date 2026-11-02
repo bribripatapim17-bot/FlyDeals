@@ -18,7 +18,7 @@ const ICON = {
   pin: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5A2.5 2.5 0 1 0 12 11.5a2.5 2.5 0 0 0 0-5z"/></svg>`,
 };
 
-const state = { meta: null, deals: [], live: [], tier: "all", from: "", q: "", sort: "recent", liveFrom: "", liveGood: false, view: "deals" };
+const state = { meta: null, deals: [], live: [], tier: "all", from: "", q: "", sort: "recent", liveFrom: "", liveGood: false, view: "deals", mode: "fly" };
 const $ = (sel) => document.querySelector(sel);
 
 // ---------------------------------------------------------------- utilitaires
@@ -254,13 +254,17 @@ function syncMenus() {
 }
 
 // ---------------------------------------------------------------- preferences de notification
-const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [] };
+const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [], trains: { max: false, dests: [] } };
 function loadPrefs() {
+  const fresh = () => ({ ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers], trains: { max: false, dests: [] } });
   try {
     const p = JSON.parse(localStorage.getItem("flydeals-prefs") || "null");
-    if (p && Array.isArray(p.tiers)) return { ...DEFAULT_PREFS, ...p };
+    if (p && Array.isArray(p.tiers)) {
+      const t = p.trains && typeof p.trains === "object" ? p.trains : {};
+      return { ...fresh(), ...p, trains: { max: t.max === true, dests: Array.isArray(t.dests) ? t.dests : [] } };
+    }
   } catch (_) { /* rien */ }
-  return { ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers] };
+  return fresh();
 }
 function savePrefs() {
   try {
@@ -270,7 +274,10 @@ function savePrefs() {
 /** Ce qui part dans le code d'abonnement (une liste vide = tout). */
 function prefsForCode() {
   const p = state.prefs;
-  return { tiers: [...p.tiers], dests: p.allDests ? [] : [...p.dests], origins: p.allOrigins ? [] : [...p.origins] };
+  return {
+    tiers: [...p.tiers], dests: p.allDests ? [] : [...p.dests], origins: p.allOrigins ? [] : [...p.origins],
+    trains: { max: p.trains.max, dests: [...p.trains.dests] },
+  };
 }
 function switchRow(color, title, sub, attrs, checked) {
   return `<label class="row switch-row">
@@ -560,12 +567,13 @@ function bind() {
   $("#live-from").addEventListener("change", (e) => { state.liveFrom = e.target.value; save(); renderLive(); });
   $("#live-good").addEventListener("change", (e) => { state.liveGood = e.target.checked; save(); renderLive(); });
   document.querySelectorAll(".menu select").forEach((s) => s.addEventListener("change", syncMenus));
-  $("#refresh").addEventListener("click", () => load(true));
-  document.querySelectorAll(".status").forEach((el) => el.addEventListener("click", () => load(true)));
+  const reload = (manual) => (state.mode === "train" && window.TrainDeals ? TrainDeals.load(manual) : load(manual));
+  $("#refresh").addEventListener("click", () => reload(true));
+  document.querySelectorAll(".status").forEach((el) => el.addEventListener("click", () => reload(true)));
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("hashchange", focusHash);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
-  setInterval(() => { if (document.visibilityState === "visible") load(); }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reload(); });
+  setInterval(() => { if (document.visibilityState === "visible") reload(); }, 5 * 60 * 1000);
 }
 
 restore();
@@ -578,5 +586,6 @@ syncMenus();
   const v = new URLSearchParams(location.search).get("view");  // ex : ?view=live (raccourcis, captures)
   if (["deals", "live", "settings"].includes(v)) show(v);
 }
+// le mode Trains (trains.js) choisit sa vue lui-meme : ?mode=train ou dernier mode utilise
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(console.error);
 load();

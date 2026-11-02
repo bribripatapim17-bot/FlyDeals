@@ -1,6 +1,6 @@
 /* FlyDeals — service worker : appli hors ligne + notifications push. */
-const VERSION = "flydeals-v4";
-const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
+const VERSION = "flydeals-v5";
+const SHELL = ["./", "index.html", "styles.css", "app.js", "trains.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

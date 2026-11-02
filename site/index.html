@@ -29,6 +29,11 @@
   </header>
 
   <main>
+    <div class="mode-switch" role="tablist" aria-label="Avions ou trains">
+      <button type="button" role="tab" data-mode-switch="fly" aria-selected="true">✈️ Avions</button>
+      <button type="button" role="tab" data-mode-switch="train" aria-selected="false">🚄 Trains</button>
+    </div>
+
     <!-- ===================== BONS PLANS ===================== -->
     <section class="view active" id="view-deals" data-title="Bons plans">
       <h1 class="large-title">Bons plans</h1>
@@ -106,18 +111,74 @@
       <div class="group" id="legend"></div>
       <p class="group-footer">Prix Google Flights, liens Skyscanner pré-remplis. Vérifie toujours le prix avant de réserver : les meilleures offres disparaissent vite.</p>
     </section>
+
+    <!-- ===================== TRAINDEALS : TRAINS ===================== -->
+    <section class="view" id="view-trains" data-title="TrainDeals">
+      <h1 class="large-title">TrainDeals</h1>
+      <button class="caption status" id="trains-status" type="button"><span class="dot"></span><span class="txt">Chargement…</span></button>
+      <div class="segmented" id="tseg" role="tablist" aria-label="Type de place"></div>
+      <div class="toolbar">
+        <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="tdest" aria-label="Destination"><option value="">Toutes les destinations</option></select></label>
+        <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="twhen" aria-label="Quand">
+            <option value="">Tous les jours</option>
+            <option value="today">Aujourd'hui</option>
+            <option value="tomorrow">Demain</option>
+            <option value="weekend">Ce week-end</option>
+            <option value="week">7 prochains jours</option>
+          </select></label>
+      </div>
+      <div class="t-list" id="tlist"></div>
+      <div class="empty" id="tempty" hidden>
+        <p class="empty-title">Aucun train</p>
+        <p>Rien pour ces filtres. Les places à 0 € se libèrent souvent la veille ou le jour même : repasse plus tard.</p>
+      </div>
+    </section>
+
+    <!-- ===================== TRAINDEALS : CARTE ===================== -->
+    <section class="view" id="view-tmap" data-title="Carte">
+      <h1 class="large-title">Carte</h1>
+      <p class="caption" id="tmap-caption"></p>
+      <div class="t-map" id="tmap"></div>
+      <p class="group-header">Destinations depuis Nancy</p>
+      <ul class="group list" id="tdests"></ul>
+    </section>
+
+    <!-- ===================== TRAINDEALS : REGLAGES ===================== -->
+    <section class="view" id="view-tsettings" data-title="Réglages">
+      <h1 class="large-title">Réglages</h1>
+      <p class="group-header">Notifications</p>
+      <div class="group" id="tnotif"></div>
+      <p class="group-footer" id="tnotif-footer">Une notification quand une place à 0 € (MAX JEUNE / MAX SENIOR) se libère au départ de Nancy. Le bot vérifie l'open data SNCF chaque matin.</p>
+      <p class="group-header">Destinations surveillées</p>
+      <div class="group" id="tpref-dests"></div>
+      <p class="group-header">D'où viennent les trains</p>
+      <div class="group" id="tsource"></div>
+      <p class="group-footer">Données ouvertes officielles SNCF (open data) : tous les TGV INOUI et Intercités des 30 prochains jours, avec les places MAX JEUNE disponibles, et la fourchette de prix officielle par trajet. Les TER et OUIGO n'y sont pas. Les prix exacts du jour se vérifient sur SNCF Connect.</p>
+    </section>
   </main>
 
   <nav class="tabbar" role="tablist" aria-label="Sections">
-    <button id="tab-deals" role="tab" data-view="deals" aria-selected="true">
+    <button id="tab-deals" role="tab" data-mode="fly" data-view="deals" aria-selected="true">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg>
       <span>Bons plans</span>
     </button>
-    <button id="tab-live" role="tab" data-view="live" aria-selected="false">
+    <button id="tab-live" role="tab" data-mode="fly" data-view="live" aria-selected="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2.5-6.5 5 13 2.5-6.5h5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>En direct</span>
     </button>
-    <button id="tab-settings" role="tab" data-view="settings" aria-selected="false">
+    <button id="tab-settings" role="tab" data-mode="fly" data-view="settings" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M13.7 2.5h-3.4l-.5 2.6a7.6 7.6 0 0 0-1.9 1.1l-2.5-.9-1.7 2.9 2 1.7a7.7 7.7 0 0 0 0 2.2l-2 1.7 1.7 2.9 2.5-.9c.6.5 1.2.8 1.9 1.1l.5 2.6h3.4l.5-2.6c.7-.3 1.3-.6 1.9-1.1l2.5.9 1.7-2.9-2-1.7a7.7 7.7 0 0 0 0-2.2l2-1.7-1.7-2.9-2.5.9a7.6 7.6 0 0 0-1.9-1.1zM12 15.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6z"/></svg>
+      <span>Réglages</span>
+    </button>
+    <button id="tab-trains" role="tab" data-mode="train" data-view="trains" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 2.5c-4 0-7 .5-7 4v9.2c0 1.6 1.2 2.8 2.7 2.8L6.4 20v.6h2l1.6-2h4l1.6 2h2V20l-1.3-1.5c1.5 0 2.7-1.2 2.7-2.8V6.5c0-3.5-3-4-7-4zM7.5 15.5a1.4 1.4 0 1 1 0-2.8 1.4 1.4 0 0 1 0 2.8zm3.5-5H7V6.8h4zm2 0V6.8h4v3.7zm3.5 5a1.4 1.4 0 1 1 0-2.8 1.4 1.4 0 0 1 0 2.8z"/></svg>
+      <span>Trains</span>
+    </button>
+    <button id="tab-tmap" role="tab" data-mode="train" data-view="tmap" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="m15 4.5-6-2-6 2.2v16.8l6-2.2 6 2 6-2.2V2.3zm-5.2 0 4.4 1.5v13.5l-4.4-1.5zM4.6 5.9l3.6-1.3v13.5l-3.6 1.3zm14.8 12.2-3.6 1.3V5.9l3.6-1.3z"/></svg>
+      <span>Carte</span>
+    </button>
+    <button id="tab-tsettings" role="tab" data-mode="train" data-view="tsettings" aria-selected="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M13.7 2.5h-3.4l-.5 2.6a7.6 7.6 0 0 0-1.9 1.1l-2.5-.9-1.7 2.9 2 1.7a7.7 7.7 0 0 0 0 2.2l-2 1.7 1.7 2.9 2.5-.9c.6.5 1.2.8 1.9 1.1l.5 2.6h3.4l.5-2.6c.7-.3 1.3-.6 1.9-1.1l2.5.9 1.7-2.9-2-1.7a7.7 7.7 0 0 0 0-2.2l2-1.7-1.7-2.9-2.5.9a7.6 7.6 0 0 0-1.9-1.1zM12 15.3a3.3 3.3 0 1 1 0-6.6 3.3 3.3 0 0 1 0 6.6z"/></svg>
       <span>Réglages</span>
     </button>
@@ -125,5 +186,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
+  <script src="trains.js"></script>
 </body>
 </html>

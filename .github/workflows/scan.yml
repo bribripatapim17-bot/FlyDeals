@@ -83,6 +83,15 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
         run: python -m flightbot export-site --out site/data
 
+      # TrainDeals : open data SNCF (mis a jour chaque matin ; retelecharge seulement s'il a change)
+      - name: TrainDeals
+        if: ${{ !cancelled() && env.HAS_CLOUDFLARE == 'true' }}
+        continue-on-error: true
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          WEBPUSH_SUBSCRIPTIONS: ${{ secrets.WEBPUSH_SUBSCRIPTIONS }}
+        run: python -m flightbot trains --out site/data
+
       - name: Publier le site (Cloudflare Pages)
         if: ${{ !cancelled() && env.HAS_CLOUDFLARE == 'true' }}
         env:

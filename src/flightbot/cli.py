@@ -420,6 +420,25 @@ def cmd_push_test(cfg: Config) -> int:
     return 0
 
 
+def cmd_trains(cfg: Config, out_dir: str, state_dir: str, dry_run: bool) -> int:
+    """TrainDeals : met a jour trains.json depuis l'open data SNCF et notifie les nouvelles places 0 EUR."""
+    from . import trains
+
+    notifier = None
+    if not dry_run and "webpush" in cfg.channels:
+        notifiers, problems = build_notifiers(["webpush"], os.environ, cfg.discord.channels, cfg.webpush)
+        for p in problems:
+            log.warning("canal ignore - %s", p)
+        notifier = notifiers[0] if notifiers else None
+    try:
+        res = trains.run(Path(state_dir), Path(out_dir) / "trains.json", cfg.webpush.site_url, notifier)
+    except Exception as exc:  # l'open data indisponible ne doit pas faire echouer le scan des vols
+        log.warning("trains : echec (%s)", exc)
+        return 1
+    print(f"Trains : {res['trips']} trajets ({'mis a jour' if res['changed'] else 'inchange'}), {res['sent']} notif(s)")
+    return 0
+
+
 def cmd_preview(cfg: Config, out_dir: str) -> int:
     """Ecrit un apercu HTML de l'email (offres fictives) pour juger le design sans rien envoyer."""
     deals = sample_deals(cfg)
@@ -462,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
 
     ap = argparse.ArgumentParser(prog="flightbot", description="Chasse aux vols pas chers et erreurs de tarif.")
     ap.add_argument("command", nargs="?", default="scan",
-                    choices=["scan", "test-notify", "push-test", "list", "preview", "setup-discord", "delete-channels",
+                    choices=["scan", "test-notify", "push-test", "trains", "list", "preview", "setup-discord", "delete-channels",
                              "export-site", "vapid-keys", "serve-site"])
     ap.add_argument("--port", type=int, default=8765, help="pour serve-site : port local")
     ap.add_argument("--guild-id", help="pour setup-discord / delete-channels : ID du serveur (si le bot est sur plusieurs)")
@@ -502,6 +521,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_test_notify(cfg, args.channel)
     if args.command == "push-test":
         return cmd_push_test(cfg)
+    if args.command == "trains":
+        return cmd_trains(cfg, args.out or "site/data", str(Path(args.db).parent), args.dry_run)
     if args.command == "list":
         return cmd_list(cfg)
     if args.command == "preview":

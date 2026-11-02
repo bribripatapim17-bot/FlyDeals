@@ -16,6 +16,16 @@ Bot Python qui repère les vols pas chers / erreurs de tarif (Google Flights) au
 - Site : Cloudflare Pages, projet `flydeals`, https://flydeals-2ho.pages.dev, publié par le workflow (`site/` + `site/data/` exporté).
 - La tâche planifiée Windows locale est désactivée : un seul mode à la fois, sinon doublons d'alertes.
 
+## TrainDeals (mode Trains de la même appli)
+
+- `src/flightbot/trains.py` + `site/trains.js` : trains au départ de Nancy d'après l'open data SNCF (`tgvmax` = places MAX JEUNE à 0 €, `tarifs-tgv-inoui-ouigo` / `tarifs-intercites` = fourchettes de prix). Mis à jour par la SNCF chaque matin ; le bot ne retélécharge que si `data_processed` change.
+- Commande : `.venv/Scripts/python.exe -m flightbot trains --dry-run --out site/data`. Notifs : seulement les places 0 € apparues depuis le passage précédent, pour les téléphones qui ont activé `prefs.trains.max`.
+- Pas de prix payants en direct : SNCF Connect et Trainline sont protégés anti-robots (DataDome) — ne pas les scraper.
+
+## Registre des téléphones
+
+- `functions/api/subscribe.js` (appli) et `functions/api/subscriptions.js` (bot, clé dérivée de VAPID_PRIVATE_KEY) sur Cloudflare KV `flydeals-subs`. Le jeton `CLOUDFLARE_API_TOKEN` doit avoir « Workers KV Storage: Edit », sinon le workflow avertit et le bot retombe sur le secret WEBPUSH_SUBSCRIPTIONS.
+
 ## Pièges connus
 
 - Ne jamais lire ni afficher `.env` ou un secret (un hook bloque `.env`). Ne jamais créer de compte ni saisir de token à la place de l'utilisateur.
