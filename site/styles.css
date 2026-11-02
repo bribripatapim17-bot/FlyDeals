@@ -287,12 +287,13 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ===================== Selecteur Avions / Trains ===================== */
+/* Deux parties distinctes de l'appli : segments de largeur egale, meme place sur chaque ecran. */
 .mode-switch {
-  display: inline-grid; grid-auto-flow: column; gap: 2px; margin: 4px 0 6px; padding: 3px;
+  display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; margin: 4px 0 6px; padding: 3px;
   background: var(--fill); border-radius: 999px;
 }
 .mode-switch button {
-  border: 0; background: none; border-radius: 999px; padding: 5px 13px; font-size: 14px; font-weight: 600;
+  border: 0; background: none; border-radius: 999px; min-height: 32px; padding: 5px 14px; font-size: 14px; font-weight: 600;
   color: var(--label-2); cursor: pointer; transition: background 0.2s, color 0.2s;
 }
 .mode-switch button[aria-selected="true"] { background: var(--tint); color: #fff; }
@@ -300,52 +301,102 @@ body.mode-train .mode-switch button[aria-selected="true"] { color: var(--on-tint
 .tabbar button[data-mode] { display: none; }
 body:not(.mode-train) .tabbar button[data-mode="fly"], body.mode-train .tabbar button[data-mode="train"] { display: flex; }
 
-/* ===================== TrainDeals : autre ambiance (creme + vert sapin) ===================== */
+/* ===================== TrainDeals =====================
+   Le monde du rail : papier de billet (creme), vert sapin des voies, horaires facon tableau des departs.
+   Signature : la « voie » entre l'heure de depart et l'heure d'arrivee (rails + traverses).
+   Tailles en rem : 1rem suit la taille de texte choisie dans iOS (Dynamic Type, -apple-system-body). */
+html { font-size: 106.25%; } /* 17 px hors iOS */
+@supports (font: -apple-system-body) { html { font: -apple-system-body; } }
+
 body.mode-train {
   --bg: #f4f1ea; --cell: #fffdf8; --cell-press: #e9e3d6;
   --fill: rgba(29, 43, 36, 0.08); --fill-2: rgba(29, 43, 36, 0.16);
-  --label: #1d2b24; --label-2: rgba(29, 43, 36, 0.62); --label-3: rgba(29, 43, 36, 0.32); --sep: rgba(29, 43, 36, 0.16);
+  --label: #1d2b24; --label-2: rgba(29, 43, 36, 0.7); --label-3: rgba(29, 43, 36, 0.32); --sep: rgba(29, 43, 36, 0.16);
   --tint: #1f5e45; --on-tint: #f4f1ea; --green: #1f7a55; --seg-on: #ffffff;
-  --material: rgba(244, 241, 234, 0.86); --rail: #1f5e45; --land: #e6dfcf; --land-edge: #d3c9b2;
+  --material: rgba(244, 241, 234, 0.86); --rail: #1f5e45; --land: #e6dfcf; --land-edge: #d3c9b2; --stop-off: #6f7d75;
 }
 @media (prefers-color-scheme: dark) {
   body.mode-train {
     --bg: #0e1612; --cell: #17221c; --cell-press: #22312a;
     --fill: rgba(238, 243, 234, 0.1); --fill-2: rgba(238, 243, 234, 0.18);
-    --label: #eef3ea; --label-2: rgba(238, 243, 234, 0.6); --label-3: rgba(238, 243, 234, 0.3); --sep: rgba(238, 243, 234, 0.14);
+    --label: #eef3ea; --label-2: rgba(238, 243, 234, 0.64); --label-3: rgba(238, 243, 234, 0.3); --sep: rgba(238, 243, 234, 0.14);
     --tint: #6cc9a1; --on-tint: #0e1612; --green: #6cc9a1; --seg-on: #2c3b33;
-    --material: rgba(14, 22, 18, 0.82); --rail: #6cc9a1; --land: #22342b; --land-edge: #3b5547;
+    --material: rgba(14, 22, 18, 0.82); --rail: #6cc9a1; --land: #2a4035; --land-edge: #4a6858; --stop-off: #8a9e93;
   }
 }
+/* Contraste accru (Reglages iOS > Accessibilite) */
+@media (prefers-contrast: more) {
+  body.mode-train { --label-2: rgba(29, 43, 36, 0.86); --sep: rgba(29, 43, 36, 0.4); --land-edge: #9c8f73; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  body.mode-train { --label-2: rgba(238, 243, 234, 0.86); --sep: rgba(238, 243, 234, 0.4); --land-edge: #6c8d7c; }
+}
+/* Transparence reduite : barres opaques */
+@media (prefers-reduced-transparency: reduce) {
+  body.mode-train { --material: var(--bg); }
+}
+body.mode-train .tabbar button { color: var(--label-2); }
+body.mode-train .tabbar button[aria-selected="true"] { color: var(--tint); }
+/* le serif ne sert qu'au grand titre : texte courant et controles restent en police systeme */
 body.mode-train .large-title { font-family: "New York", ui-serif, Georgia, "Times New Roman", serif; font-weight: 700; letter-spacing: 0; }
 
 .t-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.t-day { font-size: 13px; color: var(--label-2); text-transform: uppercase; letter-spacing: 0.02em; margin: 14px 4px 0; }
-.t-card { display: block; min-width: 0; background: var(--cell); border-radius: 18px; padding: 13px 15px 12px; color: inherit; box-shadow: 0 0.5px 0 var(--sep); }
+/* en-tetes de jour colles sous la barre, comme les sections d'une liste iOS */
+.t-day {
+  position: sticky; top: calc(env(safe-area-inset-top) + 44px); z-index: 5;
+  margin: 8px -16px 0; padding: 8px 20px 6px; background: var(--bg);
+  font-size: 0.765rem; font-weight: 600; color: var(--label-2); text-transform: uppercase; letter-spacing: 0.02em;
+}
+.t-card { display: block; min-width: 0; background: var(--cell); border-radius: 18px; padding: 14px 16px 13px; color: inherit; box-shadow: 0 0.5px 0 var(--sep); }
 .t-card:active { background: var(--cell-press); }
-.t-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.t-to { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-price { font: 700 24px/1 "New York", ui-serif, Georgia, serif; color: var(--tint); white-space: nowrap; }
-.t-price small { font: 500 13px/1 -apple-system, system-ui, sans-serif; color: var(--label-2); margin-right: 3px; }
-.t-line { display: flex; align-items: center; gap: 8px; margin: 9px 0 4px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.t-line i { flex: 1; height: 2px; background: repeating-linear-gradient(90deg, var(--rail) 0 6px, transparent 6px 10px); opacity: 0.7; position: relative; }
-.t-line i b { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--cell); padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--label-2); white-space: nowrap; }
-.t-meta { font-size: 13px; color: var(--label-2); margin: 0; }
-.t-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.t-badge { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--fill); color: var(--label-2); }
+.t-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.t-to { font-size: 1.06rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.t-price { font: 700 1.41rem/1.1 ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; color: var(--tint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.t-price small { font: 500 0.765rem/1 -apple-system, system-ui, sans-serif; color: var(--label-2); margin-right: 3px; }
+
+/* la voie : deux rails + traverses, une gare a chaque bout */
+.t-line {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin: 12px 0 6px;
+  font: 700 1rem/1 ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.t-track {
+  position: relative; height: 8px; margin: 0 6px;
+  background:
+    linear-gradient(var(--rail), var(--rail)) top / 100% 1.5px no-repeat,
+    linear-gradient(var(--rail), var(--rail)) bottom / 100% 1.5px no-repeat,
+    repeating-linear-gradient(90deg, var(--rail) 0 1.5px, transparent 1.5px 7px);
+  opacity: 0.55;
+}
+.t-track::before, .t-track::after {
+  content: ""; position: absolute; top: 50%; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--cell); border: 2px solid var(--rail); transform: translateY(-50%);
+}
+.t-track::before { left: -6px; }
+.t-track::after { right: -6px; background: var(--rail); }
+.t-mid { grid-column: 1 / -1; text-align: center; margin-top: -2px; font: 600 0.765rem/1.2 -apple-system, system-ui, sans-serif; color: var(--label-2); }
+.t-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 0.765rem; color: var(--label-2); margin: 8px 0 0; }
+.t-meta .go { color: var(--tint); font-weight: 600; white-space: nowrap; }
+.t-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.t-badge { font-size: 0.706rem; font-weight: 700; line-height: 1.3; padding: 3px 9px; border-radius: 999px; background: var(--fill); color: var(--label-2); }
 .t-badge.free { background: var(--tint); color: var(--on-tint); }
 .t-badge.jeune { background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
-.t-more { display: block; width: 100%; margin: 12px 0 0; padding: 12px; border: 0; border-radius: 12px; background: var(--fill); color: var(--tint); font-weight: 600; cursor: pointer; }
+.t-more { display: block; width: 100%; min-height: 44px; margin: 12px 0 0; padding: 12px; border: 0; border-radius: 12px; background: var(--fill); color: var(--tint); font-size: 1rem; font-weight: 600; cursor: pointer; }
 
 .t-map { background: var(--cell); border-radius: 18px; padding: 8px; margin-bottom: 8px; }
 .t-map svg { width: 100%; height: auto; }
 .t-map .land { fill: var(--land); stroke: var(--land-edge); stroke-width: 1.2; stroke-linejoin: round; }
 .t-map .rail { stroke: var(--rail); stroke-width: 1.2; fill: none; stroke-dasharray: 3 3; opacity: 0.55; }
-.t-map .stop { fill: var(--rail); cursor: pointer; }
-.t-map .stop.dim { fill: var(--label-3); }
+.t-map .hit { fill: transparent; cursor: pointer; }
+.t-map .stop { fill: var(--rail); pointer-events: none; }
+/* sans place 0 € : anneau creux et plus petit (la forme change, pas seulement la couleur) */
+.t-map .stop.dim { fill: var(--land); stroke: var(--stop-off); stroke-width: 1.4; }
 .t-map .home { fill: var(--label); }
-.t-map text { font: 600 10px -apple-system, system-ui, sans-serif; fill: var(--label); paint-order: stroke; stroke: var(--cell); stroke-width: 3px; pointer-events: none; }
-.t-map .legend { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--label-2); padding: 2px 0 4px; }
-.t-map .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--rail); margin-right: 5px; vertical-align: -1px; }
-.t-map .legend i.dim { background: var(--label-3); }
-.list .t-row { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding: 10px 16px; color: inherit; cursor: pointer; }
+.t-map text { font: 600 11px -apple-system, system-ui, sans-serif; fill: var(--label); paint-order: stroke; stroke: var(--cell); stroke-width: 3px; pointer-events: none; }
+.t-map .legend { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; font-size: 0.765rem; color: var(--label-2); padding: 4px 0 6px; }
+.t-map .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rail); margin-right: 6px; vertical-align: -1px; }
+.t-map .legend i.dim { background: none; border: 1.5px solid var(--stop-off); width: 7px; height: 7px; }
+.list .t-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-height: 44px; padding: 10px 16px; color: inherit; cursor: pointer; }
+body.mode-train .list .t { font-size: 1rem; white-space: normal; }
+body.mode-train .list .s { font-size: 0.765rem; white-space: normal; }
+body.mode-train .list .p { font-size: 1rem; color: var(--tint); }
+.list .t-row:focus-visible, .t-card:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }

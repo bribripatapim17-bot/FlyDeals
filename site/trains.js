@@ -21,7 +21,8 @@
 
   const name = (code) => T.data?.destinations?.[code]?.name || code;
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const hm = (min) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
+  const hm = (min) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;  // insecables : « 1 h 28 » ne se coupe pas
+  const num = (n) => Number(n).toLocaleString("fr-FR");  // 1 073 plutot que 1073
   function dayLabel(day) {
     const d = new Date(`${day}T12:00:00`);
     const today = iso(new Date());
@@ -104,28 +105,34 @@
     return lo !== undefined ? `<span class="t-price"><small>dès</small>${lo} €</span>` : `<span class="t-price"><small>prix</small>SNCF</span>`;
   }
 
+  const kind = (axe) => (/^IC\b/i.test(axe || "") ? "Intercités" : "TGV");
+
   function card(t) {
     const f = T.data.destinations[t.to]?.fares || {};
-    const mid = t.via ? `via Paris · ${hm(t.wait)} d'attente` : "direct";
+    const mid = t.via
+      ? `${kind(t.axe)} · correspondance à Paris, ${hm(t.wait)} d'attente`
+      : `${kind(t.axe)} direct`;
     const badges = [];
-    if (t.max) badges.push(`<span class="t-badge free">Place MAX JEUNE dispo</span>`);
-    if (f.jeune) badges.push(`<span class="t-badge jeune">Élève, étudiant, apprenti : ${f.jeune[0]} €</span>`);
-    if (!t.max && f.normal) badges.push(`<span class="t-badge">Plein tarif ${f.normal[0]}–${f.normal[1]} €</span>`);
-    const legs = t.legs ? ` · trains ${t.legs.map((l) => esc(l.train)).join(" + ")}` : ` · train ${esc(t.train)}`;
-    return `<a class="t-card" href="${SNCF}" target="_blank" rel="noopener" aria-label="Réserver Nancy → ${esc(name(t.to))} sur SNCF Connect">
-      <div class="t-head"><span class="t-to">Nancy → ${esc(name(t.to))}</span>${priceHtml(t)}</div>
-      <div class="t-line"><span>${t.dep}</span><i><b>${mid}</b></i><span>${t.arr}</span></div>
-      <p class="t-meta">${hm(t.min)}${legs}</p>
+    if (t.max) badges.push(`<span class="t-badge free">Place MAX JEUNE</span>`);
+    if (f.jeune) badges.push(`<span class="t-badge jeune">Tarif étudiant ou apprenti ${f.jeune[0]} €</span>`);
+    if (!t.max && f.normal) badges.push(`<span class="t-badge">Plein tarif ${f.normal[0]} à ${f.normal[1]} €</span>`);
+    const trainNo = t.legs ? `Trains ${t.legs.map((l) => esc(l.train)).join(" + ")}` : `Train ${esc(t.train)}`;
+    const label = `${name(t.to)}, départ ${t.dep}, arrivée ${t.arr}, ${t.max ? "place MAX JEUNE à 0 euro" : ""}. Réserver sur SNCF Connect`;
+    return `<a class="t-card" href="${SNCF}" target="_blank" rel="noopener" aria-label="${esc(label)}">
+      <div class="t-head"><span class="t-to">${esc(name(t.to))}</span>${priceHtml(t)}</div>
+      <div class="t-line" aria-hidden="true"><span>${t.dep}</span><span class="t-track"></span><span>${t.arr}</span>
+        <span class="t-mid">${mid}</span></div>
       ${badges.length ? `<div class="t-badges">${badges.join("")}</div>` : ""}
+      <p class="t-meta"><span>${hm(t.min)} · ${trainNo}</span><span class="go">Réserver ›</span></p>
     </a>`;
   }
 
   function renderSeg() {
     const all = upcoming();
     const n = (fn) => all.filter((t) => fn(t) && (!T.dest || t.to === T.dest) && inWhen(t.date)).length;
-    const items = [["max", "0 € MAX JEUNE", n((t) => t.max)], ["all", "Tous les trains", n((t) => !t.via)]];
+    const items = [["max", "Places à 0 €", n((t) => t.max)], ["all", "Tous les trains", n((t) => !t.via)]];
     $("#tseg").innerHTML = items
-      .map(([k, label, c]) => `<button role="tab" data-seg="${k}" aria-selected="${T.seg === k}">${label}<span class="count">${c}</span></button>`)
+      .map(([k, label, c]) => `<button role="tab" data-seg="${k}" aria-selected="${T.seg === k}">${label}<span class="count">${num(c)}</span></button>`)
       .join("");
   }
 
@@ -160,25 +167,31 @@
     const BIG = ["PARIS", "LYON", "MARSEILLE", "BORDEAUX", "NANTES", "RENNES", "LILLE", "TOULOUSE", "MONTPELLIER", "STRASBOURG", "NICE", "BREST", "DIJON"];
     const top = new Set(dests.filter(([c]) => BIG.some((b) => c.startsWith(b))).map(([c]) => c));
     const labelled = new Set();
-    const stops = dests.map(([code, x]) => {
+    // les points sans place d'abord, pour que ceux qui en ont restent au-dessus
+    const ordered = [...dests].sort((a, b) => (a[1].max > 0) - (b[1].max > 0) || a[1].max - b[1].max);
+    const hits = [];
+    const stops = ordered.map(([code, x]) => {
       const [cx, cy] = proj(x.coords);
-      const r = x.max ? Math.min(9, 2.6 + Math.sqrt(x.max) * 0.9) : 2.2;
-      return `<circle class="stop ${x.max ? "" : "dim"}" cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" data-dest="${esc(code)}"><title>${esc(x.name)}${x.max ? ` · ${x.max} places 0 €` : ""}</title></circle>` +
-        (top.has(code) && !labelled.has(x.name.split(" ")[0]) && labelled.add(x.name.split(" ")[0]) ? `<text x="${(+cx + r + 3).toFixed(1)}" y="${(+cy + 3.5).toFixed(1)}">${esc(x.name.split(" ")[0])}</text>` : "");
+      const r = x.max ? Math.min(9, 2.8 + Math.sqrt(x.max) * 0.9) : 2.4;
+      // zone de toucher plus large que le point (~28 pt a l'ecran)
+      hits.push(`<circle class="hit" cx="${cx}" cy="${cy}" r="17" data-dest="${esc(code)}"><title>${esc(x.name)}${x.max ? ` · ${x.max} places à 0 €` : ""}</title></circle>`);
+      return `<circle class="stop ${x.max ? "" : "dim"}" cx="${cx}" cy="${cy}" r="${r.toFixed(1)}"/>` +
+        (top.has(code) && !labelled.has(x.name.split(" ")[0]) && labelled.add(x.name.split(" ")[0]) ? `<text x="${(+cx + r + 3).toFixed(1)}" y="${(+cy + 4).toFixed(1)}">${esc(x.name.split(" ")[0])}</text>` : "");
     }).join("");
-    $("#tmap").innerHTML = `<svg viewBox="0 0 430 400" role="img" aria-label="Carte des destinations depuis Nancy">
+    $("#tmap").innerHTML = `<svg viewBox="0 0 430 400" role="img" aria-label="Carte des destinations depuis Nancy ; la liste en dessous donne les mêmes informations">
         ${land}${rails}${stops}
         <circle class="home" cx="${home[0]}" cy="${home[1]}" r="5.5"/><text x="${(+home[0] + 8).toFixed(1)}" y="${(+home[1] + 4).toFixed(1)}">Nancy</text>
+        ${hits.join("")}
       </svg>
-      <div class="legend"><span><i></i>places 0 € dispo</span><span><i class="dim"></i>pas de place 0 €</span></div>`;
+      <div class="legend"><span><i></i>Places à 0 €</span><span><i class="dim"></i>Aucune place à 0 €</span></div>`;
     const nMax = d.trips.filter((t) => t.max).length;
-    $("#tmap-caption").textContent = `${Object.keys(d.destinations).length} destinations · ${nMax} places 0 € sur 30 jours · touche un point`;
+    $("#tmap-caption").textContent = `${num(Object.keys(d.destinations).length)} destinations, ${num(nMax)} places à 0 € sur 30 jours. Touche une ville pour voir ses trains.`;
 
     const rows = Object.entries(d.destinations).sort((a, b) => b[1].max - a[1].max || a[1].name.localeCompare(b[1].name, "fr"));
     $("#tdests").innerHTML = rows.map(([code, x]) => {
       const lo = x.fares?.normal?.[0];
       const sub = [
-        x.max ? `${x.max} place${x.max > 1 ? "s" : ""} 0 € · prochaine ${dayLabel(x.next_max).replace(/^.* · /, "")}` : "pas de place 0 €",
+        x.max ? `${num(x.max)} place${x.max > 1 ? "s" : ""} à 0 €, la prochaine ${dayLabel(x.next_max).replace(/^.* · /, "")}` : "Aucune place à 0 €",
         x.fastest ? hm(x.fastest) : null,
         x.direct ? "direct" : "via Paris",
       ].filter(Boolean).join(" · ");
@@ -215,7 +228,7 @@
     } catch (_) {
       status = `<div class="row"><span class="row-main row-sub">Notifications non prises en charge ici.</span></div>`;
     }
-    $("#tnotif").innerHTML = switchRow("var(--tint)", "Nouvelles places à 0 €", "MAX JEUNE / MAX SENIOR, au départ de Nancy", 'data-tmax="1"', p.max) + status;
+    $("#tnotif").innerHTML = switchRow("", "Nouvelles places à 0 €", "MAX JEUNE ou MAX SENIOR, au départ de Nancy", 'data-tmax="1"', p.max) + status;
     $("#tnotif-on")?.addEventListener("click", () => setMode("fly", "settings"));
 
     const dests = Object.entries(T.data?.destinations || {}).sort((a, b) => b[1].max - a[1].max || a[1].name.localeCompare(b[1].name, "fr"));
@@ -258,7 +271,8 @@
   function renderAll() {
     const d = T.data;
     const h = d.source_updated ? hoursSince(d.source_updated) : 99;
-    setStatus(`dot ${h < 30 ? "ok" : h < 54 ? "late" : "bad"}`, `Open data SNCF ${d.source_updated ? ago(d.source_updated) : ""} · ${d.trips.filter((t) => t.max).length} places 0 €`);
+    setStatus(`dot ${h < 30 ? "ok" : h < 54 ? "late" : "bad"}`,
+      `Places relevées par la SNCF ${d.source_updated ? ago(d.source_updated) : ""} · ${num(d.trips.filter((t) => t.max).length)} à 0 €`);
     renderSeg();
     renderList();
     renderMap();
