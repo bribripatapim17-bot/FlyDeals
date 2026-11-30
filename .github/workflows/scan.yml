@@ -26,6 +26,9 @@ concurrency:
 
 jobs:
   scan:
+    # Garde-fou : seule la branche main (v1 en ligne) publie le site et envoie les alertes.
+    # Lance a la main depuis une autre branche (v2, v2.1-oracle...), ce job ne fait rien.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Les secrets (DISCORD_BOT_TOKEN, DISCORD_USER_ID...) sont des "Environment secrets" de l'environnement
