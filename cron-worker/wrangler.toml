@@ -1,0 +1,13 @@
+name = "flydeals-cron"
+main = "index.js"
+compatibility_date = "2026-10-01"
+# pas d'adresse web publique : le worker ne sert qu'au minuteur
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# toutes les heures a hh:07 (UTC)
+crons = ["7 * * * *"]
+
+[observability]
+enabled = true

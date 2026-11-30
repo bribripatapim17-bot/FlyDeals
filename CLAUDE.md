@@ -11,7 +11,7 @@ Bot Python qui repère les vols pas chers / erreurs de tarif (Google Flights) au
 
 ## Où tourne quoi
 
-- Cloud : GitHub Actions `bribripatapim17-bot/FlyDeals`, `.github/workflows/scan.yml`, toutes les heures, 60 requêtes (dépôt public depuis le 30/11 : minutes illimitées), état SQLite gardé via `actions/cache`.
+- Cloud : GitHub Actions `bribripatapim17-bot/FlyDeals`, `.github/workflows/scan.yml`, toutes les heures, 60 requêtes (dépôt public depuis le 30/11 : minutes illimitées). Lancé à hh:07 par le worker Cloudflare `flydeals-cron` (`cron-worker/`, secret GH_TOKEN = jeton GitHub « Actions: write » qui expire dans 1 an) ; le cron GitHub (toutes les 6 h) n'est qu'un secours, état SQLite gardé via `actions/cache`.
 - Secrets = **Environment secrets** de l'environnement GitHub nommé `DISCORD_BOT_TOKEN` (pas des repository secrets).
 - Site : Cloudflare Pages, projet `flydeals`, https://flydeals-2ho.pages.dev, publié par le workflow (`site/` + `site/data/` exporté).
 - La tâche planifiée Windows locale est désactivée : un seul mode à la fois, sinon doublons d'alertes.

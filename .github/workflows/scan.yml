@@ -1,11 +1,11 @@
 name: scan-flights
 
 # Depot PUBLIC depuis le 30/11/2026 : minutes GitHub illimitees.
-# Un scan par heure, 60 requetes (~5 min). Si Google bloque souvent (alerte dans #radar), revenir a 45.
+# Un scan par heure, 60 requetes (~5 min), lance par le worker Cloudflare `flydeals-cron` (les crons GitHub sautent des passages). Si Google bloque souvent (alerte dans #radar), revenir a 45.
 # Attention : GitHub desactive les crons d'un depot public sans activite (commit) pendant 60 jours.
 on:
   schedule:
-    - cron: "7 * * * *"      # toutes les heures (UTC)
+    - cron: "37 */6 * * *"   # secours seulement : le vrai minuteur est Cloudflare (cron-worker/, toutes les heures a hh:07)
   workflow_dispatch:
     inputs:
       dry_run:
