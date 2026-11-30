@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Sequence
 
 from .config import Config
+from .periods import Window, active_windows
 from .store import Store
 
 EMPTY_ROUTE_SLOWDOWN = 4
@@ -19,6 +21,7 @@ class Task:
     depart: date
     ret: date
     kind: str  # short | long
+    period: str | None = field(default=None, compare=False)  # id de la periode de vacances visee (hors cle)
 
     @property
     def key(self) -> str:
@@ -41,7 +44,27 @@ def random_task(cfg: Config, origin: str, dest_code: str, kind: str, today: date
     return Task(origin, dest_code, depart, depart + timedelta(days=stay), kind)
 
 
-def pick(cfg: Config, store: Store, limit: int, today: date, now: float, rng: random.Random | None = None) -> list[Task]:
+def period_task(origin: str, dest_code: str, kind: str, window: Window, rng: random.Random) -> Task | None:
+    """Un voyage tire DANS la fenetre de la periode (sejour pris dans `stays` de la periode), ou None."""
+    span = (window.last - window.first).days
+    stays = [s for s in window.period.stays if s <= span]
+    if not stays:
+        return None
+    stay = rng.choice(stays)
+    depart = window.first + timedelta(days=rng.randint(0, span - stay))
+    return Task(origin, dest_code, depart, depart + timedelta(days=stay), kind, period=window.period.id)
+
+
+def pick(
+    cfg: Config,
+    store: Store,
+    limit: int,
+    today: date,
+    now: float,
+    rng: random.Random | None = None,
+    windows: Sequence[Window] | None = None,
+    share: float | None = None,
+) -> list[Task]:
     """Les `limit` routes les plus "perimees" (jamais vues d'abord), chacune avec une date au hasard.
 
     Une route long-courrier est revisitee plus souvent (`revisit_long_hours`) qu'une route courte
@@ -65,18 +88,37 @@ def pick(cfg: Config, store: Store, limit: int, today: date, now: float, rng: ra
         return (now - last_ts) / (interval * 3600.0)
 
     ranked = sorted(routes, key=urgency, reverse=True)[:limit]
-    return [random_task(cfg, o, d.code, d.kind, today, rng) for o, d in ranked]
+    windows = active_windows(cfg, today) if windows is None else list(windows)
+    share = cfg.periods.share if share is None else share
+    tasks = []
+    for o, d in ranked:
+        task = None
+        if windows and rng.random() < share:
+            task = period_task(o, d.code, d.kind, rng.choice(windows), rng)
+        tasks.append(task or random_task(cfg, o, d.code, d.kind, today, rng))
+    return tasks
 
 
-def neighbors(cfg: Config, task: Task, today: date, count: int) -> list[Task]:
-    """Dates voisines d'un bon prix : memes sejours decales de quelques jours, et autres durees le meme jour."""
-    last_day = today + timedelta(days=cfg.horizon_days)
+def neighbors(cfg: Config, task: Task, today: date, count: int, windows: Sequence[Window] = ()) -> list[Task]:
+    """Dates voisines d'un bon prix : memes sejours decales de quelques jours, et autres durees le meme jour.
+
+    Une tache de periode de vacances garde sa periode et reste dans sa fenetre.
+    """
+    window = next((w for w in windows if w.period.id == task.period), None) if task.period else None
+    stays = window.period.stays if window else cfg.stays[task.kind]
+
+    def ok(depart: date, ret: date) -> bool:
+        if window:
+            return window.contains(depart, ret)
+        return today + timedelta(days=cfg.min_lead_days) <= depart <= today + timedelta(days=cfg.horizon_days)
+
     found: list[Task] = []
     for shift in (-2, 2, -5, 5):
         d = task.depart + timedelta(days=shift)
-        if today + timedelta(days=cfg.min_lead_days) <= d <= last_day:
-            found.append(Task(task.origin, task.dest, d, d + timedelta(days=task.stay), task.kind))
-    for stay in cfg.stays[task.kind]:
-        if stay != task.stay:
-            found.append(Task(task.origin, task.dest, task.depart, task.depart + timedelta(days=stay), task.kind))
+        if ok(d, d + timedelta(days=task.stay)):
+            found.append(Task(task.origin, task.dest, d, d + timedelta(days=task.stay), task.kind, task.period))
+    for stay in stays:
+        r = task.depart + timedelta(days=stay)
+        if stay != task.stay and ok(task.depart, r):
+            found.append(Task(task.origin, task.dest, task.depart, r, task.kind, task.period))
     return found[:count]

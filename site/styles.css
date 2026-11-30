@@ -118,6 +118,10 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px; }
 
 /* ---------- menus deroulants (pull-down) ---------- */
 .toolbar { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0 12px; }
+.t-origin { margin: 2px 0 10px; }
+.t-mj { margin: 0 0 14px; }
+#tseg[hidden], #tpref-dests[hidden], #tpref-dests-header[hidden] { display: none; }
+.t-origin .menu { font-size: 1.0625rem; font-weight: 600; }
 .menu { position: relative; display: inline-flex; align-items: center; gap: 2px; color: var(--tint); font-size: 15px; font-weight: 500; cursor: pointer; min-width: 0; }
 .menu { padding: 6px 0; }
 .menu-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
@@ -400,3 +404,19 @@ body.mode-train .list .t { font-size: 1rem; white-space: normal; }
 body.mode-train .list .s { font-size: 0.765rem; white-space: normal; }
 body.mode-train .list .p { font-size: 1rem; color: var(--tint); }
 .list .t-row:focus-visible, .t-card:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+
+/* ---------- periodes de vacances ---------- */
+.period-bar { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none; }
+.period-bar::-webkit-scrollbar { display: none; }
+.period-bar[hidden], .period-best[hidden] { display: none; }
+.period-bar .chip { flex: none; min-height: 36px; }
+.period-best { margin-bottom: 18px; }
+.period-best .group-header { margin-top: 4px; }
+.deal-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 10px; }
+.deal-badge { font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 13%, transparent); color: var(--tint); }
+.row-input { width: 110px; border: 0; border-radius: 8px; padding: 6px 10px; background: var(--fill); color: var(--label); font: inherit; font-size: 17px; text-align: right; }
+.custom-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 11px 16px 4px; position: relative; }
+.custom-add label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--label-2); }
+.custom-add input { min-height: 40px; border: 0; border-radius: 8px; padding: 6px 8px; background: var(--fill); color: var(--label); font: inherit; font-size: 16px; min-width: 0; width: 100%; }
+.group .row + .custom-add::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 0.5px solid var(--sep); }
+.row-remove { border: 0; background: none; color: var(--red); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; padding: 6px 4px; min-height: 44px; }

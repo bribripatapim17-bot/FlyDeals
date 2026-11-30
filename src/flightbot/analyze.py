@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from .config import Config, Destination, Filters
@@ -44,6 +44,10 @@ class Deal:
     tier: str
     alternatives: tuple[Alt, ...] = ()  # autres dates de la meme route, de la moins chere a la plus chere
     sample: bool = False  # True = offre fictive du test-notify, jamais issue d'une vraie recherche
+    periods: tuple = ()  # periodes de vacances (periods.Window) couvertes par au moins une des dates
+
+    def all_dates(self) -> list[tuple[date, date]]:
+        return [(self.task.depart, self.task.ret)] + [(a.depart, a.ret) for a in self.alternatives]
 
     @property
     def price(self) -> int:
@@ -129,5 +133,11 @@ def with_alternatives(main: Deal, candidates: list[tuple[Task, Offer]], cfg: Con
         return main
     return Deal(
         task=main.task, offer=main.offer, ref=main.ref, ref_source=main.ref_source, pct_off=main.pct_off,
-        saving=main.saving, tier=main.tier, alternatives=tuple(alts), sample=main.sample,
+        saving=main.saving, tier=main.tier, alternatives=tuple(alts), sample=main.sample, periods=main.periods,
     )
+
+
+def with_periods(deal: Deal, windows) -> Deal:
+    """Etiquette le deal avec les periodes de vacances que couvre au moins une de ses dates."""
+    hit = tuple(w for w in windows if any(w.contains(d, r) for d, r in deal.all_dates()))
+    return replace(deal, periods=hit) if hit != deal.periods else deal

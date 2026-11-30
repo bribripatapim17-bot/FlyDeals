@@ -1,0 +1,118 @@
+[
+ {
+  "t": 0.05,
+  "type": "appear",
+  "desc": "accroche"
+ },
+ {
+  "t": 0.6,
+  "type": "build_up",
+  "dur": 1.4,
+  "desc": "le prix fond de 357 a 100 EUR"
+ },
+ {
+  "t": 1.15,
+  "type": "click",
+  "desc": "357 EUR barre"
+ },
+ {
+  "t": 2.0,
+  "type": "reveal",
+  "desc": "badge -72 %"
+ },
+ {
+  "t": 3.15,
+  "type": "scene_cut",
+  "desc": "sortie scene prix"
+ },
+ {
+  "t": 3.45,
+  "type": "success",
+  "desc": "notif Reykjavik"
+ },
+ {
+  "t": 3.9,
+  "type": "success",
+  "desc": "notif Agadir"
+ },
+ {
+  "t": 4.35,
+  "type": "success",
+  "desc": "notif Budapest"
+ },
+ {
+  "t": 6.5,
+  "type": "scene_cut",
+  "desc": "sortie notifications"
+ },
+ {
+  "t": 7.3,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 1"
+ },
+ {
+  "t": 7.54,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 3"
+ },
+ {
+  "t": 7.78,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 5"
+ },
+ {
+  "t": 8.02,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 7"
+ },
+ {
+  "t": 8.26,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 9"
+ },
+ {
+  "t": 8.5,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 11"
+ },
+ {
+  "t": 8.74,
+  "type": "hover_or_small_ui",
+  "desc": "aeroport 13"
+ },
+ {
+  "t": 9.9,
+  "type": "scene_cut",
+  "desc": "sortie carte"
+ },
+ {
+  "t": 10.5,
+  "type": "appear",
+  "desc": "carte Gratuit"
+ },
+ {
+  "t": 10.75,
+  "type": "appear",
+  "desc": "carte Premium"
+ },
+ {
+  "t": 11.4,
+  "type": "reveal",
+  "desc": "tampon lancement 1,99 EUR"
+ },
+ {
+  "t": 12.7,
+  "type": "scene_cut",
+  "desc": "sortie prix"
+ },
+ {
+  "t": 12.95,
+  "type": "appear",
+  "desc": "icone FlyDeals"
+ },
+ {
+  "t": 13.5,
+  "type": "click",
+  "desc": "bouton Lien en bio"
+ }
+]

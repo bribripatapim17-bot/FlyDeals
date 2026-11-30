@@ -307,3 +307,37 @@ def test_one_failing_channel_does_not_block_others(cfg):
 
     ok = Recorder()
     assert notify.notify_deals([Boom(), ok], [make_deal(cfg)], cfg) == 1 and ok.deals
+
+
+# --- periodes de vacances -----------------------------------------------------------
+from flightbot.periods import Period, active_windows  # noqa: E402
+
+NY = Period(id="nouvel-an", name="New Year Deals", emoji="🎆", start="12-28", end="01-03", stays=[4, 5, 6])
+
+
+def test_periods_only_scans_inside_the_windows_and_keeps_history_clean(cfg):
+    cfg.periods.list = [NY]
+    (w,) = active_windows(cfg, TODAY)
+    store, client = Store(":memory:"), FakeClient(prices={"BCN": 200, "HKG": 900})
+    res = run_scan(cfg, store, client, [Recorder()], dry_run=True, limit=5, today=TODAY,
+                   now_fn=lambda: NOW, sleep=lambda s: None, rng=random.Random(0), periods_only=True)
+    assert res.requests == 5 and client.calls
+    assert all(w.contains(d, r) for _, _, d, r in client.calls)
+    assert store.history("LYS", "BCN", 0) == [] and store.history_dest("HKG", 0) == []  # pas dans l'historique
+    assert store.route_state()  # mais les routes sont bien marquees vues
+
+
+def test_periods_only_without_active_period_does_nothing(cfg):
+    client = FakeClient(prices={"BCN": 200})
+    res = run_scan(cfg, Store(":memory:"), client, [Recorder()], dry_run=True, limit=5, today=TODAY,
+                   now_fn=lambda: NOW, sleep=lambda s: None, rng=random.Random(0), periods_only=True)
+    assert res.requests == 0 and not client.calls
+
+
+def test_extra_periods_from_phones_are_scanned(cfg):
+    from flightbot.periods import custom_period
+    extra = [custom_period("2026-11-10", "2026-11-20", 1)]
+    client = FakeClient(prices={"BCN": 200, "HKG": 900})
+    run_scan(cfg, Store(":memory:"), client, [Recorder()], dry_run=True, limit=4, today=TODAY,
+             now_fn=lambda: NOW, sleep=lambda s: None, rng=random.Random(0), periods_only=True, extra_periods=extra)
+    assert client.calls and all(date(2026, 11, 10) <= d and r <= date(2026, 11, 20) for _, _, d, r in client.calls)

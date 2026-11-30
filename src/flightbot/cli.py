@@ -13,12 +13,14 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Sequence
 
 from dotenv import load_dotenv
 
 from . import analyze, planner, site_export
 from .analyze import TIER_ERROR, TIER_GOOD, TIER_GREAT, Alt, Deal
 from .config import Config, ConfigError, load_config
+from .periods import Period, active_windows
 from .discord_cleanup import CleanupPlan, run_cleanup
 from .discord_setup import SetupError, run_setup, use_discord_channels, write_ids
 from .notify import (
@@ -46,6 +48,7 @@ class ScanResult:
     deals: list[Deal] = field(default_factory=list)  # tous les deals detectes (par date)
     sent: list[Deal] = field(default_factory=list)  # alertes (une par route) notifiees / a notifier
     observations: list[tuple[planner.Task, Offer, int, float]] = field(default_factory=list)
+    windows: list = field(default_factory=list)  # periodes de vacances actives pendant ce scan
 
 
 def route_key(task: planner.Task) -> str:
@@ -74,14 +77,22 @@ def run_scan(
     now_fn=time.time,
     sleep=time.sleep,
     rng: random.Random | None = None,
+    extra_periods: Sequence[Period] = (),
+    periods_only: bool = False,
 ) -> ScanResult:
     today = today or date.today()
     rng = rng or random.Random()
     res = ScanResult()
     dests = {d.code: d for d in cfg.destinations}
+    windows = active_windows(cfg, today, extra_periods)
+    res.windows = windows
+    if periods_only and not windows:
+        log.warning("scan --periods-only : aucune periode de vacances active (voir 'periods' dans config.yaml)")
+        return res
 
     store.prune(now_fn())
-    queue = deque(planner.pick(cfg, store, limit, today, now_fn(), rng))
+    queue = deque(planner.pick(cfg, store, limit, today, now_fn(), rng, windows=windows,
+                               share=1.0 if periods_only else None))
     seen = {t.key for t in queue}
     followup_keys: set[str] = set()  # taches ajoutees par re-scan : elles n'en declenchent pas d'autres
     # le re-scan des dates voisines ne doit jamais manger plus d'un quart du budget
@@ -129,7 +140,7 @@ def run_scan(
             if task.key not in followup_keys and pct >= cfg.scan.followup_pct and followups_left > 0:
                 new = [
                     n
-                    for n in planner.neighbors(cfg, task, today, cfg.scan.followups_per_hit)
+                    for n in planner.neighbors(cfg, task, today, cfg.scan.followups_per_hit, windows)
                     if n.key not in seen
                 ][:followups_left]
                 for n in reversed(new):
@@ -139,7 +150,9 @@ def run_scan(
                 followups_left -= len(new)
         store.record_scan(
             task.origin, task.dest, best.price if best else None, now,
-            record_price=task.key not in followup_keys,  # echantillon aleatoire seulement (voir Store.record_scan)
+            # echantillon aleatoire seulement (voir Store.record_scan) : ni dates voisines, ni periodes de vacances
+            # (plus cheres que l'annee moyenne, elles fausseraient le prix habituel)
+            record_price=task.key not in followup_keys and task.period is None,
         )
         if queue and res.requests < limit:
             sleep(rng.uniform(cfg.scan.delay_min, cfg.scan.delay_max))
@@ -160,7 +173,7 @@ def run_scan(
         log.info("%d autre(s) route(s) non envoyee(s) (plafond max_per_run)", len(groups) - len(selected))
 
     seen_offers = [(t, o) for t, o, _, _ in res.observations]
-    to_send = [analyze.with_alternatives(g[0], seen_offers, cfg) for g in selected]
+    to_send = [analyze.with_periods(analyze.with_alternatives(g[0], seen_offers, cfg), windows) for g in selected]
 
     if to_send and not dry_run:
         if notify_deals(notifiers, to_send, cfg) > 0:
@@ -198,6 +211,13 @@ def print_summary(res: ScanResult, cfg: Config, dry_run: bool) -> None:
                 f"  {task.origin}->{task.dest} {task.depart:%d/%m}-{task.ret:%d/%m} : {offer.price:>5} EUR "
                 f"(habituel {ref}, {-pct:+.0f}%) {', '.join(offer.airlines)} {offer.route}"
             )
+    for w in res.windows:
+        inside = sorted((x for x in res.observations if w.contains(x[0].depart, x[0].ret)), key=lambda x: x[1].price)
+        print(f"{w.period.emoji} {w.period.name} ({w.first:%d/%m/%Y} -> {w.last:%d/%m/%Y}) : "
+              f"{len(inside)} prix releve(s) ce passage")
+        for task, offer, ref, pct in inside[:5]:
+            print(f"    {task.origin}->{task.dest} {task.depart:%d/%m}-{task.ret:%d/%m} : {offer.price:>5} EUR "
+                  f"({-pct:+.0f}% vs habituel) {', '.join(offer.airlines)}")
     for d in res.sent:
         emoji, label, _ = TIER_STYLE[d.tier]
         dates = 1 + len(d.alternatives)
@@ -421,7 +441,7 @@ def cmd_push_test(cfg: Config) -> int:
 
 
 def cmd_trains(cfg: Config, out_dir: str, state_dir: str, dry_run: bool) -> int:
-    """TrainDeals : met a jour trains.json depuis l'open data SNCF et notifie les nouvelles places 0 EUR."""
+    """TrainDeals : met a jour site/data/trains/ depuis l'open data SNCF et notifie les nouvelles places 0 EUR."""
     from . import trains
 
     notifier = None
@@ -431,11 +451,11 @@ def cmd_trains(cfg: Config, out_dir: str, state_dir: str, dry_run: bool) -> int:
             log.warning("canal ignore - %s", p)
         notifier = notifiers[0] if notifiers else None
     try:
-        res = trains.run(Path(state_dir), Path(out_dir) / "trains.json", cfg.webpush.site_url, notifier)
+        res = trains.run(Path(state_dir), Path(out_dir) / "trains", cfg.webpush.site_url, notifier)
     except Exception as exc:  # l'open data indisponible ne doit pas faire echouer le scan des vols
         log.warning("trains : echec (%s)", exc)
         return 1
-    print(f"Trains : {res['trips']} trajets ({'mis a jour' if res['changed'] else 'inchange'}), {res['sent']} notif(s)")
+    print(f"Trains : {res['origins']} gares, {res['trips']} trajets ({'mis a jour' if res['changed'] else 'inchange'}), {res['sent']} notif(s)")
     return 0
 
 
@@ -501,6 +521,8 @@ def main(argv: list[str] | None = None) -> int:
                     choices=["discord_channels", "discord_webhook", "discord_dm", "email", "webpush"],
                     help="pour test-notify : limite a ce(s) canal(aux)")
     ap.add_argument("--out", help="pour preview (defaut: preview) / export-site (defaut: site/data) : dossier de sortie")
+    ap.add_argument("--periods-only", action="store_true",
+                    help="scan : tout le budget sur les periodes de vacances actives (config.yaml `periods`, dates perso)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -545,6 +567,8 @@ def main(argv: list[str] | None = None) -> int:
         print("Aucun canal d'alerte utilisable (voir .env.example). Utilise --dry-run pour tester sans alerte.", file=sys.stderr)
         return 2
 
+    # dates perso reglees dans l'appli (« Mes dates ») : cherchees en plus des periodes de config.yaml
+    extra = [p for n in notifiers if hasattr(n, "custom_periods") for p in n.custom_periods()]
     store = Store(args.db)
     client = GoogleFlightsClient(proxy=os.environ.get("FLIGHTBOT_PROXY"))
     try:
@@ -552,6 +576,8 @@ def main(argv: list[str] | None = None) -> int:
             cfg, store, client, notifiers,
             dry_run=args.dry_run,
             limit=args.limit or cfg.scan.per_run_limit,
+            extra_periods=extra,
+            periods_only=args.periods_only,
         )
     finally:
         store.close()

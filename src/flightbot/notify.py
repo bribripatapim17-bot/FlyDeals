@@ -129,6 +129,8 @@ def deal_embed(deal: Deal, cfg: Config) -> dict:
     gf_best = google_flights_url(t.origin, t.dest, rows[0][0], rows[0][1])
     warning = f"**{SAMPLE_WARNING}**\n" if deal.sample else ""
     title_prefix = "🧪 EXEMPLE FICTIF · " if deal.sample else ""
+    holidays = " · ".join(f"{w.period.emoji} {w.period.name}" for w in deal.periods)
+    holidays = f"\n{holidays}" if holidays else ""
     embed = {
         "title": f"{title_prefix}{emoji} {route_label(deal, cfg)}",
         "url": _links(t.origin, t.dest, rows[0][0], rows[0][1])[0],
@@ -136,7 +138,7 @@ def deal_embed(deal: Deal, cfg: Config) -> dict:
         "description": (
             f"{warning}## {deal.price} €  ~~{deal.ref} €~~\n"
             f"`{discount_bar(deal.pct_off)}` **−{deal.pct_off:.0f} %** · économie ≈ **{deal.saving} €**\n"
-            f"**{label}**"
+            f"**{label}**{holidays}"
         ),
         "fields": [
             {

@@ -41,7 +41,29 @@ export function cleanPrefs(raw) {
   if (Array.isArray(p.tiers)) out.tiers = TIERS.filter((t) => p.tiers.includes(t));
   const t = p.trains && typeof p.trains === "object" ? p.trains : {};
   out.trains = { max: t.max === true, dests: stations(t.dests) };
+  const origin = String(t.origin || "").trim().toLowerCase();
+  if (/^[a-z0-9-]{2,40}$/.test(origin)) out.trains.origin = origin;  // gare de depart ; absente = Nancy (v1)
+  // Periodes de vacances cochees, dates perso (3 max), budget max, vols directs : memes regles que le bot.
+  out.periods = Array.isArray(p.periods)
+    ? [...new Set(p.periods.filter((x) => typeof x === "string").map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z0-9-]{2,40}$/.test(x)))].slice(0, 20)
+    : [];
+  out.custom = [];
+  for (const r of Array.isArray(p.custom) ? p.custom : []) {
+    const from = String(r?.from || "").trim(), to = String(r?.to || "").trim();
+    if (isoDay(from) && isoDay(to) && to > from && !out.custom.some((c) => c.from === from && c.to === to)) out.custom.push({ from, to });
+    if (out.custom.length >= 3) break;
+  }
+  const max = typeof p.maxPrice === "boolean" ? NaN : parseInt(p.maxPrice, 10);
+  if (max > 0 && max <= 20000) out.maxPrice = max;
+  out.direct = p.direct === true;
   return out;
+}
+
+/** AAAA-MM-JJ qui existe vraiment. */
+function isoDay(v) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(v + "T00:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
 const KEY = /^[A-Za-z0-9_-]{8,200}$/;

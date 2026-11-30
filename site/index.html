@@ -55,6 +55,13 @@
           </select></label>
       </div>
 
+      <div class="period-bar" id="periods" role="tablist" aria-label="Période de vacances" hidden></div>
+      <section class="period-best" id="period-best" aria-labelledby="period-best-title" hidden>
+        <p class="group-header" id="period-best-title"></p>
+        <ul class="group list" id="period-best-list"></ul>
+        <p class="group-footer" id="period-best-foot"></p>
+      </section>
+
       <div class="deal-list" id="deals"></div>
       <div class="empty" id="deals-empty" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19h19M3 13.5l5.6 1.5 4.9-7.6 2.2.6-2.3 8.1 4.9 1.3c.9.2 1.4 1.1 1.2 2l-16.4-4.4L2 10.6l1.6.4 1.6 2.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
@@ -103,6 +110,18 @@
       <div class="group" id="pref-origins"></div>
       <p class="group-footer">Ces choix ne concernent que les notifications de ce téléphone (pas Discord). Ils sont envoyés au bot tout seuls.</p>
 
+      <p class="group-header">Périodes de vacances</p>
+      <div class="group" id="pref-periods"></div>
+      <p class="group-footer">Une catégorie de notification par période : tu es prévenu de toutes les bonnes affaires dont les dates tombent dedans, même si « Bonnes affaires » est coupé au-dessus. Le bot cherche ces dates en continu, jusqu'à 11 mois à l'avance.</p>
+
+      <p class="group-header">Mes dates</p>
+      <div class="group" id="pref-custom"></div>
+      <p class="group-footer">Jusqu'à 3 plages. Le bot cherche des vols qui partent et reviennent dans ta plage, vers toutes les destinations, et te prévient de chaque bonne affaire.</p>
+
+      <p class="group-header">Budget et vols</p>
+      <div class="group" id="pref-budget"></div>
+      <p class="group-footer">Filtre les notifications de ce téléphone. Prix pour 1 adulte, aller-retour.</p>
+
       <p class="group-header">Ce que le bot sait déjà</p>
       <div class="group" id="calib"></div>
       <p class="group-footer">Une route est « calibrée » quand le bot y a relevé assez de prix pour connaître son prix habituel. Les jackpots n'apparaissent que sur des routes calibrées, pour éviter les fausses alertes.</p>
@@ -116,6 +135,8 @@
     <section class="view" id="view-trains" data-title="TrainDeals">
       <h1 class="large-title">TrainDeals</h1>
       <button class="caption status" id="trains-status" type="button"><span class="dot"></span><span class="txt">Chargement…</span></button>
+      <div class="toolbar t-origin"><label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="torigin" aria-label="Gare de départ"></select></label></div>
+      <div class="group t-mj" id="tmj"></div>
       <div class="segmented" id="tseg" role="tablist" aria-label="Type de place"></div>
       <div class="toolbar">
         <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="tdest" aria-label="Destination"><option value="">Toutes les destinations</option></select></label>
@@ -139,7 +160,7 @@
       <h1 class="large-title">Carte</h1>
       <p class="caption" id="tmap-caption"></p>
       <div class="t-map" id="tmap"></div>
-      <p class="group-header">Destinations depuis Nancy</p>
+      <p class="group-header" id="tdests-header">Destinations</p>
       <ul class="group list" id="tdests"></ul>
     </section>
 
@@ -148,8 +169,8 @@
       <h1 class="large-title">Réglages</h1>
       <p class="group-header">Notifications</p>
       <div class="group" id="tnotif"></div>
-      <p class="group-footer" id="tnotif-footer">Une notification quand une place à 0 € (MAX JEUNE / MAX SENIOR) se libère au départ de Nancy. Le bot vérifie l'open data SNCF chaque matin.</p>
-      <p class="group-header">Destinations surveillées</p>
+      <p class="group-footer" id="tnotif-footer">Une notification quand une place à 0 € (MAX JEUNE / MAX SENIOR) se libère au départ de ta gare. Le bot vérifie l'open data SNCF chaque matin.</p>
+      <p class="group-header" id="tpref-dests-header">Destinations surveillées</p>
       <div class="group" id="tpref-dests"></div>
       <p class="group-header">D'où viennent les trains</p>
       <div class="group" id="tsource"></div>

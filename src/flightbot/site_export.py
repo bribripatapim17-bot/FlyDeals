@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .analyze import Deal
 from .config import Config
 from .links import google_flights_url, skyscanner_url
 from .notify import TIER_STYLE
+from .periods import active_windows, badge
 from .planner import Task
 from .search import Offer
 from .store import Store
@@ -18,6 +19,9 @@ from .store import Store
 DEALS_DAYS = 14
 LIVE_HOURS = 48
 LIVE_LIMIT = 400
+PERIOD_DAYS = 7  # meilleurs prix releves pour chaque periode sur les N derniers jours
+PERIOD_LIMIT = 20  # destinations par periode
+PERIOD_SCAN = 20000  # observations relues au plus
 
 
 def iso(ts: float) -> str:
@@ -59,6 +63,7 @@ def deal_to_dict(deal: Deal, cfg: Config, ts: float) -> dict:
         "dates": dates,
         "google": google_flights_url(t.origin, t.dest, t.depart, t.ret),
         "sample": deal.sample,
+        "periods": badge(deal.periods),
     }
 
 
@@ -113,6 +118,32 @@ def build_meta(cfg: Config, store: Store, now: float, vapid_public: str = "") ->
     }
 
 
+def build_periods(cfg: Config, store: Store, now: float) -> list[dict]:
+    """Prochaines periodes de vacances + le prix le plus bas releve par destination dans chacune."""
+    today = datetime.fromtimestamp(now, tz=timezone.utc).date()
+    windows = active_windows(cfg, today)
+    if not windows:
+        return []
+    obs = store.recent_observations(now - PERIOD_DAYS * 86400, PERIOD_SCAN)
+    out = []
+    for w in windows:
+        best: dict[str, dict] = {}
+        for o in obs:
+            try:
+                dep, ret = date.fromisoformat(o["depart"]), date.fromisoformat(o["ret"])
+                dest, price = o["dest"], int(o["price"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if w.contains(dep, ret) and (dest not in best or price < int(best[dest]["price"])):
+                best[dest] = o
+        out.append({
+            "id": w.period.id, "name": w.period.name, "emoji": w.period.emoji,
+            "first": w.first.isoformat(), "last": w.last.isoformat(),
+            "best": sorted(best.values(), key=lambda o: int(o["price"]))[:PERIOD_LIMIT],
+        })
+    return out
+
+
 def export_site(cfg: Config, store: Store, out_dir: str | Path, now: float | None = None, vapid_public: str = "") -> dict:
     now = time.time() if now is None else now
     out = Path(out_dir)
@@ -121,6 +152,7 @@ def export_site(cfg: Config, store: Store, out_dir: str | Path, now: float | Non
         "meta.json": build_meta(cfg, store, now, vapid_public),
         "deals.json": store.recent_deals(now - DEALS_DAYS * 86400),
         "live.json": store.recent_observations(now - LIVE_HOURS * 3600, LIVE_LIMIT),
+        "periods.json": build_periods(cfg, store, now),
     }
     for name, data in files.items():
         (out / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

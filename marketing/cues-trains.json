@@ -1,0 +1,18 @@
+[
+ {"t": 0.05, "type": "appear", "desc": "accroche + billet"},
+ {"t": 0.3, "type": "movement", "desc": "le train parcourt la voie"},
+ {"t": 1.6, "type": "success", "desc": "badge Place MAX JEUNE"},
+ {"t": 2.45, "type": "scene_cut", "desc": "sortie billet"},
+ {"t": 3.0, "type": "appear", "desc": "Strasbourg"},
+ {"t": 3.4, "type": "appear", "desc": "Bordeaux"},
+ {"t": 3.8, "type": "appear", "desc": "Montpellier"},
+ {"t": 6.2, "type": "scene_cut", "desc": "sortie trajets"},
+ {"t": 6.6, "type": "build_up", "dur": 1.4, "desc": "compteurs et carte qui se remplit"},
+ {"t": 8.0, "type": "reveal", "desc": "1 245 / 148"},
+ {"t": 10.2, "type": "scene_cut", "desc": "sortie carte"},
+ {"t": 10.6, "type": "success", "desc": "notif Paris"},
+ {"t": 11.1, "type": "success", "desc": "notif Strasbourg"},
+ {"t": 14.3, "type": "scene_cut", "desc": "sortie notifs"},
+ {"t": 14.7, "type": "appear", "desc": "logo TrainDeals"},
+ {"t": 15.4, "type": "click", "desc": "bouton Lien en bio"}
+]

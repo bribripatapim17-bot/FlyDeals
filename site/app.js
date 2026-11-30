@@ -18,7 +18,7 @@ const ICON = {
   pin: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5A2.5 2.5 0 1 0 12 11.5a2.5 2.5 0 0 0 0-5z"/></svg>`,
 };
 
-const state = { meta: null, deals: [], live: [], tier: "all", from: "", q: "", sort: "recent", liveFrom: "", liveGood: false, view: "deals", mode: "fly" };
+const state = { meta: null, deals: [], live: [], periods: [], period: "", tier: "all", from: "", q: "", sort: "recent", liveFrom: "", liveGood: false, view: "deals", mode: "fly" };
 const $ = (sel) => document.querySelector(sel);
 
 // ---------------------------------------------------------------- utilitaires
@@ -76,8 +76,11 @@ async function load(manual = false) {
   const btn = $("#refresh");
   btn.classList.add("spin");
   try {
-    const [meta, deals, live] = await Promise.all([getJSON("meta.json"), getJSON("deals.json"), getJSON("live.json")]);
-    Object.assign(state, { meta, deals, live });
+    const [meta, deals, live, periods] = await Promise.all([
+      getJSON("meta.json"), getJSON("deals.json"), getJSON("live.json"),
+      getJSON("periods.json").catch(() => []),  // absent avant le premier export avec periodes
+    ]);
+    Object.assign(state, { meta, deals, live, periods: Array.isArray(periods) ? periods : [] });
     renderAll();
     if (manual) toast("À jour");
   } catch (err) {
@@ -121,6 +124,7 @@ function filteredDeals(ignoreTier = false) {
   return state.deals.filter((d) => {
     if (!ignoreTier && state.tier !== "all" && d.tier !== state.tier) return false;
     if (state.from && d.origin !== state.from) return false;
+    if (state.period && !inPeriod(d, state.period)) return false;
     if (q && !fold(`${destName(d.dest)} ${d.dest}`).includes(q)) return false;
     return true;
   });
@@ -133,6 +137,65 @@ function renderTiers() {
   $("#tiers").innerHTML = items
     .map(([t, label]) => `<button role="tab" data-tier="${t}" aria-selected="${state.tier === t}">${label}<span class="count">${count(t)}</span></button>`)
     .join("");
+}
+
+// ---------------------------------------------------------------- periodes de vacances
+const MINE = "mine";  // pseudo-periode « Mes dates » (plages perso de ce telephone)
+const inRanges = (dep, ret) => (state.prefs?.custom || []).some((r) => r.from <= dep && ret <= r.to);
+function inPeriod(d, id) {
+  if (id === MINE) return (d.dates || []).some((x) => inRanges(x.depart, x.ret));
+  return (d.periods || []).some((p) => p.id === id);
+}
+function periodSpan(p) {
+  return `${day(p.first)} – ${day(p.last)} ${p.last.slice(0, 4)}`;
+}
+function renderPeriods() {
+  const mine = (state.prefs?.custom || []).length > 0;
+  const items = state.periods.map((p) => [p.id, `${p.emoji} ${p.name}`]);
+  if (mine) items.push([MINE, "📅 Mes dates"]);
+  if (state.period && !items.some(([id]) => id === state.period)) state.period = "";
+  const bar = $("#periods");
+  bar.hidden = items.length === 0;
+  bar.innerHTML = [["", "Toutes les dates"], ...items]
+    .map(([id, label]) => `<button type="button" class="chip" role="tab" data-period="${esc(id)}" aria-selected="${state.period === id}" aria-pressed="${state.period === id}">${esc(label)}</button>`)
+    .join("");
+  const box = $("#period-best");
+  if (!state.period) {
+    box.hidden = true;
+    return;
+  }
+  let title, foot, rows;
+  if (state.period === MINE) {
+    rows = bestPerDest(state.live.filter((o) => inRanges(o.depart, o.ret)));
+    title = "📅 Mes dates · moins chers relevés";
+    foot = "Prix relevés ces dernières 48 h dans tes plages (Réglages › Mes dates).";
+  } else {
+    const p = state.periods.find((x) => x.id === state.period);
+    rows = p.best || [];
+    title = `${p.emoji} ${p.name} · ${periodSpan(p)}`;
+    foot = "Le prix le plus bas relevé ces 7 derniers jours par destination, pour un voyage qui part et revient dans la période. Le pourcentage compare au prix habituel de la route (dates ordinaires).";
+  }
+  $("#period-best-title").textContent = title;
+  $("#period-best-foot").textContent = rows.length ? foot : "Pas encore de prix relevé pour ces dates : le bot y consacre une partie de chaque passage, les premiers arrivent au prochain scan.";
+  $("#period-best-list").innerHTML = rows.slice(0, 20).map(liveRow).join("");
+  $("#period-best-list").hidden = rows.length === 0;
+  box.hidden = false;
+}
+function bestPerDest(rows) {
+  const best = new Map();
+  for (const o of rows) if (!best.has(o.dest) || o.price < best.get(o.dest).price) best.set(o.dest, o);
+  return [...best.values()].sort((a, b) => a.price - b.price);
+}
+function liveRow(r) {
+  const has = typeof r.pct === "number";
+  const down = has && r.pct > 0;
+  const delta = !has ? "" : down ? `−${Math.round(r.pct)} %` : `+${Math.round(-r.pct)} %`;
+  return `<li><a href="${esc(r.sky)}" target="_blank" rel="noopener">
+    <span class="t">${esc(originName(r.origin))} → ${esc(destName(r.dest))} ${destFlag(r.dest)}</span>
+    <span class="p">${r.price} €</span>
+    <span class="s">${range(r.depart, r.ret)} · ${esc(airlines(r.airlines))} · ${ago(r.ts)}</span>
+    ${delta ? `<span class="d ${down ? "down" : "up"}">${delta}</span>` : ""}
+  </a></li>`;
 }
 
 function dealCard(d, firstOfRoute) {
@@ -153,6 +216,7 @@ function dealCard(d, firstOfRoute) {
       <span class="tier-label"><i></i>${TIERS[d.tier]?.label || esc(d.label)}</span>
       <span class="deal-age ${old ? "old" : ""}" title="${esc(new Date(d.ts).toLocaleString("fr-FR"))}">${ago(d.ts)}${old ? " · peut-être expiré" : ""}</span>
     </div>
+    ${badges(d)}
     <div class="route">
       <div class="city"><span class="code">${esc(d.origin)}</span><span class="name">${esc(originName(d.origin))} ${originFlag(d.origin)}</span></div>
       <div class="route-mid">${ICON.plane}</div>
@@ -171,6 +235,12 @@ function dealCard(d, firstOfRoute) {
       <a href="${esc(d.google)}" target="_blank" rel="noopener">Google Flights</a>
     </div>
   </article>`;
+}
+
+function badges(d) {
+  const list = (d.periods || []).map((p) => `${p.emoji} ${p.name}`);
+  if ((d.dates || []).some((x) => inRanges(x.depart, x.ret))) list.push("📅 Mes dates");
+  return list.length ? `<div class="deal-badges">${list.map((t) => `<span class="deal-badge">${esc(t)}</span>`).join("")}</div>` : "";
 }
 
 function renderDeals() {
@@ -198,18 +268,7 @@ function renderLive() {
   if (state.liveFrom) rows = rows.filter((r) => r.origin === state.liveFrom);
   if (state.liveGood) rows = rows.filter((r) => r.pct > 0);
   rows = rows.slice(0, 200);
-  $("#live").innerHTML = rows
-    .map((r) => {
-      const down = r.pct > 0;
-      const delta = down ? `−${Math.round(r.pct)} %` : `+${Math.round(-r.pct)} %`;
-      return `<li><a href="${esc(r.sky)}" target="_blank" rel="noopener">
-        <span class="t">${esc(originName(r.origin))} → ${esc(destName(r.dest))} ${destFlag(r.dest)}</span>
-        <span class="p">${r.price} €</span>
-        <span class="s">${range(r.depart, r.ret)} · ${esc(airlines(r.airlines))} · ${ago(r.ts)}</span>
-        <span class="d ${down ? "down" : "up"}">${delta}</span>
-      </a></li>`;
-    })
-    .join("");
+  $("#live").innerHTML = rows.map(liveRow).join("");
   $("#live").hidden = rows.length === 0;
   $("#live-empty").hidden = rows.length > 0;
 }
@@ -254,14 +313,29 @@ function syncMenus() {
 }
 
 // ---------------------------------------------------------------- preferences de notification
-const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [], trains: { max: false, dests: [] } };
+const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [], trains: { max: false, dests: [], origin: "", mj: false },
+  periods: [], custom: [], maxPrice: null, direct: false };
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CUSTOM = 3;
+function cleanCustom(list) {
+  return (Array.isArray(list) ? list : []).filter((r) => r && ISO_DAY.test(r.from) && ISO_DAY.test(r.to) && r.to > r.from).slice(0, MAX_CUSTOM);
+}
 function loadPrefs() {
-  const fresh = () => ({ ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers], trains: { max: false, dests: [] } });
+  const fresh = () => ({ ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers], trains: { max: false, dests: [], origin: "", mj: false }, periods: [], custom: [] });
   try {
     const p = JSON.parse(localStorage.getItem("flydeals-prefs") || "null");
     if (p && Array.isArray(p.tiers)) {
       const t = p.trains && typeof p.trains === "object" ? p.trains : {};
-      return { ...fresh(), ...p, trains: { max: t.max === true, dests: Array.isArray(t.dests) ? t.dests : [] } };
+      // sans gare enregistree, un telephone qui suivait deja les trains (v1) reste sur Nancy
+      const origin = typeof t.origin === "string" && t.origin ? t.origin : t.max === true ? "nancy" : "";
+      return {
+        ...fresh(), ...p,
+        trains: { max: t.max === true, dests: Array.isArray(t.dests) ? t.dests : [], origin, mj: t.mj === true || t.max === true },
+        periods: Array.isArray(p.periods) ? p.periods.filter((x) => typeof x === "string") : [],
+        custom: cleanCustom(p.custom),
+        maxPrice: Number.isInteger(p.maxPrice) && p.maxPrice > 0 ? p.maxPrice : null,
+        direct: p.direct === true,
+      };
     }
   } catch (_) { /* rien */ }
   return fresh();
@@ -276,7 +350,9 @@ function prefsForCode() {
   const p = state.prefs;
   return {
     tiers: [...p.tiers], dests: p.allDests ? [] : [...p.dests], origins: p.allOrigins ? [] : [...p.origins],
-    trains: { max: p.trains.max, dests: [...p.trains.dests] },
+    trains: { max: p.trains.max, dests: [...p.trains.dests], ...(p.trains.origin ? { origin: p.trains.origin } : {}) },
+    periods: [...p.periods], custom: p.custom.map((r) => ({ from: r.from, to: r.to })),
+    ...(p.maxPrice ? { maxPrice: p.maxPrice } : {}), direct: p.direct,
   };
 }
 function switchRow(color, title, sub, attrs, checked) {
@@ -312,6 +388,32 @@ function renderPrefs() {
   $("#pref-origins").innerHTML =
     switchRow("", "Tous les départs", p.allOrigins ? "" : nOrig ? `${nOrig} choisi${nOrig > 1 ? "s" : ""}` : "Aucun choisi = tous", 'data-all="origins"', p.allOrigins) +
     (p.allOrigins ? "" : chipsBlock("Aéroports", origins, p.origins, "data-origin"));
+
+  $("#pref-periods").innerHTML = state.periods.length
+    ? state.periods.map((x) => switchRow("", `${x.emoji} ${esc(x.name)}`, periodSpan(x), `data-period="${esc(x.id)}"`, p.periods.includes(x.id))).join("")
+    : `<div class="row"><span class="row-main row-sub">Les périodes apparaissent après le prochain scan du bot.</span></div>`;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const ranges = p.custom
+    .map((r, i) => `<div class="row">
+      <span class="row-main"><span class="row-title">📅 ${range(r.from, r.to)} ${r.to.slice(0, 4)}</span>
+      <span class="row-sub">${Math.round((new Date(r.to) - new Date(r.from)) / 864e5)} jours${r.to < today ? " · passée" : ""}</span></span>
+      <button type="button" class="row-remove" data-remove="${i}" aria-label="Supprimer la plage ${range(r.from, r.to)}">Supprimer</button>
+    </div>`)
+    .join("");
+  const add = p.custom.length < MAX_CUSTOM
+    ? `<div class="custom-add">
+        <label>Départ à partir du<input type="date" id="custom-from" min="${today}"></label>
+        <label>Retour au plus tard le<input type="date" id="custom-to" min="${today}"></label>
+      </div>
+      <button type="button" class="row row-action" id="custom-add">Ajouter ces dates</button>`
+    : "";
+  $("#pref-custom").innerHTML = ranges + add;
+
+  $("#pref-budget").innerHTML =
+    `<label class="row"><span class="row-main"><span class="row-title">Budget max</span><span class="row-sub">${p.maxPrice ? `jusqu'à ${p.maxPrice} €` : "pas de limite"}</span></span>
+      <input type="number" class="row-input" id="max-price" inputmode="numeric" min="1" max="20000" step="10" placeholder="€" value="${p.maxPrice || ""}" aria-label="Budget maximum en euros"></label>` +
+    switchRow("", "Vols directs seulement", "sans escale", 'id="direct-only"', p.direct);
 }
 function onPrefsChange() {
   savePrefs();
@@ -320,6 +422,44 @@ function onPrefsChange() {
   renderNotif();
 }
 function bindPrefs() {
+  $("#pref-periods").addEventListener("change", (e) => {
+    const id = e.target.dataset.period;
+    if (!id) return;
+    const set = new Set(state.prefs.periods);
+    e.target.checked ? set.add(id) : set.delete(id);
+    state.prefs.periods = [...set];
+    onPrefsChange();
+  });
+  $("#pref-custom").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-remove]");
+    if (rm) {
+      state.prefs.custom.splice(Number(rm.dataset.remove), 1);
+      onPrefsChange();
+      renderPeriods();
+      renderDeals();
+      return;
+    }
+    if (!e.target.closest("#custom-add")) return;
+    const from = $("#custom-from").value, to = $("#custom-to").value;
+    if (!ISO_DAY.test(from) || !ISO_DAY.test(to)) return toast("Choisis les deux dates");
+    if (to <= from) return toast("Le retour doit être après le départ");
+    if (state.prefs.custom.some((r) => r.from === from && r.to === to)) return toast("Déjà ajoutée");
+    state.prefs.custom = cleanCustom([...state.prefs.custom, { from, to }]);
+    onPrefsChange();
+    renderPeriods();
+    renderDeals();
+    toast("Dates ajoutées");
+  });
+  $("#pref-budget").addEventListener("change", (e) => {
+    if (e.target.id === "max-price") {
+      const v = parseInt(e.target.value, 10);
+      state.prefs.maxPrice = v > 0 && v <= 20000 ? v : null;
+      onPrefsChange();
+    } else if (e.target.id === "direct-only") {
+      state.prefs.direct = e.target.checked;
+      onPrefsChange();
+    }
+  });
   $("#pref-tiers").addEventListener("change", (e) => {
     const tier = e.target.dataset.tier;
     if (!tier) return;
@@ -353,6 +493,7 @@ function renderAll() {
   fillOrigins($("#live-from"), state.liveFrom);
   $("#sort").value = state.sort;
   $("#live-good").checked = state.liveGood;
+  renderPeriods();
   renderTiers();
   renderDeals();
   renderLive();
@@ -562,6 +703,14 @@ function bind() {
     renderDeals();
   });
   $("#from").addEventListener("change", (e) => { state.from = e.target.value; save(); renderTiers(); renderDeals(); });
+  $("#periods").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-period]");
+    if (!chip) return;
+    state.period = chip.dataset.period;
+    renderPeriods();
+    renderTiers();
+    renderDeals();
+  });
   $("#sort").addEventListener("change", (e) => { state.sort = e.target.value; save(); renderDeals(); });
   $("#q").addEventListener("input", (e) => { state.q = e.target.value; renderTiers(); renderDeals(); });
   $("#live-from").addEventListener("change", (e) => { state.liveFrom = e.target.value; save(); renderLive(); });

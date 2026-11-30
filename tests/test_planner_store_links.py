@@ -48,13 +48,15 @@ def test_config_rejects_typos_bad_kinds_and_channels():
 
 def test_shipped_config_is_valid_and_coherent():
     cfg = load_config("config.yaml")
-    assert len(cfg.destinations) == 40 and len({d.code for d in cfg.destinations}) == 40
+    assert len(cfg.destinations) == 57 and len({d.code for d in cfg.destinations}) == 57
     assert {"LUX", "FRA", "BRU", "CDG", "ORY", "LYS"} <= set(cfg.origins)
     short = [d for d in cfg.destinations if d.kind == "short"]
     big = [o for o in cfg.origins if o not in cfg.origin_kinds]
     small = list(cfg.origin_kinds)
-    assert len(cfg.routes()) == len(big) * 40 + len(small) * len(short)
+    assert len(cfg.routes()) == len(big) * 57 + len(small) * len(short)
     assert all(d.country and len(d.country) == 2 for d in cfg.destinations)
+    assert [p.id for p in cfg.periods.list] == ["nouvel-an", "noel", "hiver", "printemps", "ete", "toussaint"]
+    assert 0 < cfg.periods.share < 1
 
 
 # --- planner ----------------------------------------------------------------------
@@ -131,3 +133,38 @@ def test_store_persists_across_connections(tmp_path):
     s2 = Store(db)
     assert s2.route_state() == {("LYS", "BCN"): (5.0, 99)} and s2.get_meta("a") == "b"
     assert s2.history("LYS", "BCN", 0) == [99] and s2.history_dest("BCN", 0) == [99]
+
+
+# --- periodes de vacances -----------------------------------------------------------
+from flightbot.periods import Period, Window, active_windows  # noqa: E402
+
+XMAS = Period(id="noel", name="Christmas Deals", emoji="🎄", start="12-19", end="01-04", stays=[5, 7])
+
+
+def test_pick_uses_period_share(cfg):
+    cfg.periods.list = [XMAS]
+    windows = active_windows(cfg, TODAY)
+    (w,) = windows
+    tasks = planner.pick(cfg, Store(":memory:"), limit=6, today=TODAY, now=NOW, rng=random.Random(2), share=1.0)
+    assert len(tasks) == 5  # toutes les routes du cfg de test
+    for t in tasks:
+        assert t.period == "noel" and w.contains(t.depart, t.ret) and t.stay in (5, 7)
+    plain = planner.pick(cfg, Store(":memory:"), limit=6, today=TODAY, now=NOW, rng=random.Random(2), share=0.0)
+    assert all(t.period is None for t in plain)
+    # la periode ne change pas la cle (meme voyage = meme tache)
+    t = tasks[0]
+    assert t.key == planner.Task(t.origin, t.dest, t.depart, t.ret, t.kind).key
+
+
+def test_period_neighbors_stay_in_their_window(cfg):
+    w = Window(XMAS, date(2026, 12, 19), date(2027, 1, 4))
+    task = planner.Task("LYS", "BCN", date(2026, 12, 20), date(2026, 12, 27), "short", period="noel")
+    found = planner.neighbors(cfg, task, TODAY, 10, windows=[w])
+    assert found
+    for n in found:
+        assert w.contains(n.depart, n.ret) and n.period == "noel"
+
+
+def test_period_task_none_when_nothing_fits(cfg):
+    w = Window(Period(id="x", name="x", start="12-19", end="12-21", stays=[7]), date(2026, 12, 19), date(2026, 12, 21))
+    assert planner.period_task("LYS", "BCN", "short", w, random.Random(0)) is None

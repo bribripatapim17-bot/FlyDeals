@@ -41,7 +41,7 @@ def test_export_writes_three_files_with_windows(cfg, tmp_path):
     store.log_observation(NOW - 72 * 3600, {"price": 2})  # > 48 h
     store.set_meta("last_scan", json.dumps({"at": "x", "requests": 3}))
     counts = site_export.export_site(cfg, store, tmp_path, now=NOW, vapid_public="PUBKEY")
-    assert counts == {"meta.json": 1, "deals.json": 1, "live.json": 1}
+    assert counts == {"meta.json": 1, "deals.json": 1, "live.json": 1, "periods.json": 0}
     meta = json.loads((tmp_path / "meta.json").read_text(encoding="utf-8"))
     assert meta["vapidPublicKey"] == "PUBKEY" and meta["last_scan"]["requests"] == 3
     assert meta["calibration"]["routes_total"] == len(cfg.routes()) and meta["origins"]["LYS"]["name"] == "Lyon"
@@ -94,7 +94,8 @@ SUB = {"endpoint": "https://web.push.apple.com/abc", "keys": {"p256dh": "P", "au
 
 
 def test_parse_subscriptions_accepts_one_or_many_and_skips_junk():
-    no_prefs = {"tiers": None, "dests": [], "origins": [], "trains": {"max": False, "dests": []}}
+    no_prefs = {"tiers": None, "dests": [], "origins": [], "trains": {"max": False, "dests": [], "origin": None},
+                "periods": [], "custom": [], "maxPrice": None, "direct": False}
     assert webpush.parse_subscriptions(json.dumps(SUB)) == [{"endpoint": SUB["endpoint"], "keys": SUB["keys"], "prefs": no_prefs}]
     many = webpush.parse_subscriptions(json.dumps([SUB, {"endpoint": "http://insecure"}, {"nope": 1}, SUB]))
     assert len(many) == 2
@@ -218,7 +219,8 @@ def test_registry_key_is_stable_and_tolerant():
 def test_prefs_are_parsed_and_sanitized():
     raw = {**SUB, "prefs": {"tiers": ["error", "great", "bidon"], "dests": ["lis", "BKK", "trop-long", 3], "origins": "pas une liste"}}
     sub = webpush.parse_subscriptions(json.dumps(raw))[0]
-    assert sub["prefs"] == {"tiers": ["great", "error"], "dests": ["BKK", "LIS"], "origins": [], "trains": {"max": False, "dests": []}}
+    assert sub["prefs"] == {"tiers": ["great", "error"], "dests": ["BKK", "LIS"], "origins": [], "trains": {"max": False, "dests": [], "origin": None},
+                            "periods": [], "custom": [], "maxPrice": None, "direct": False}
 
 
 def test_device_prefs_filter_tiers_destinations_and_origins(cfg):
@@ -297,3 +299,111 @@ def test_fetch_registry_reads_subscriptions(monkeypatch):
     subs = REAL_FETCH_REGISTRY("https://x.pages.dev", "k")
     assert [s["endpoint"] for s in subs] == [SUB["endpoint"]]
     assert seen["url"] == "https://x.pages.dev/api/subscriptions" and seen["auth"] == f"Bearer {webpush.registry_key('k')}"
+
+
+# --- periodes de vacances, budget max, vols directs ---------------------------------
+from dataclasses import replace  # noqa: E402
+
+from flightbot.periods import Period, Window  # noqa: E402
+
+XMAS = Window(Period(id="noel", name="Christmas Deals", emoji="🎄", start="12-19", end="01-04", stays=[5, 7]),
+              date(2026, 12, 19), date(2027, 1, 4))
+
+
+def xmas_good(cfg):
+    task = make_task(depart=date(2026, 12, 20), stay=7)  # LYS>BCN
+    return Deal(task=task, offer=make_offer(90, stops=1), ref=150, ref_source="historique route (9 obs.)",
+                pct_off=40.0, saving=60, tier=TIER_GOOD, periods=(XMAS,))
+
+
+def test_prefs_custom_sanitized():
+    p = webpush._prefs({
+        "periods": ["ete", "noel", "../x", "ete", 3],
+        "custom": [{"from": "2027-07-10", "to": "2027-07-31"}, {"from": "2027-08-05", "to": "2027-08-01"},
+                   {"from": "demain", "to": "2027-01-01"}, "junk", {"from": "2027-02-01", "to": "2027-02-08"},
+                   {"from": "2027-03-01", "to": "2027-03-08"}, {"from": "2027-04-01", "to": "2027-04-08"}],
+        "maxPrice": "450", "direct": True,
+    })
+    assert p["periods"] == ["ete", "noel"]
+    assert p["custom"] == [{"from": "2027-07-10", "to": "2027-07-31"}, {"from": "2027-02-01", "to": "2027-02-08"},
+                           {"from": "2027-03-01", "to": "2027-03-08"}]  # 3 max, invalides ignorees
+    assert p["maxPrice"] == 450 and p["direct"] is True
+    assert webpush._prefs({"maxPrice": -3, "direct": "oui"})["maxPrice"] is None
+    assert webpush._prefs({"maxPrice": "beaucoup"})["direct"] is False
+
+
+def test_wants_period_overrides_tier(cfg):
+    deal, s = xmas_good(cfg), cfg.webpush
+    only_jackpots = {**SUB, "prefs": webpush._prefs({"tiers": ["error"]})}
+    assert not webpush.wants(only_jackpots, deal, s)
+    xmas_fan = {**SUB, "prefs": webpush._prefs({"tiers": ["error"], "periods": ["noel"]})}
+    assert webpush.wants(xmas_fan, deal, s)
+    summer_fan = {**SUB, "prefs": webpush._prefs({"tiers": ["error"], "periods": ["ete"]})}
+    assert not webpush.wants(summer_fan, deal, s)
+    # dates perso : le voyage 20/12 -> 27/12 est dedans
+    mine = {**SUB, "prefs": webpush._prefs({"tiers": ["error"], "custom": [{"from": "2026-12-18", "to": "2026-12-28"}]})}
+    assert webpush.wants(mine, replace(deal, periods=()), s)
+    # les filtres de destination restent appliques
+    xmas_hkg = {**SUB, "prefs": webpush._prefs({"tiers": ["error"], "periods": ["noel"], "dests": ["HKG"]})}
+    assert not webpush.wants(xmas_hkg, deal, s)
+
+
+def test_wants_max_price_direct(cfg):
+    deal, s = xmas_good(cfg), cfg.webpush  # 90 EUR, 1 escale
+    s.min_tier = "good"
+    assert webpush.wants({**SUB, "prefs": webpush._prefs({"maxPrice": 100})}, deal, s)
+    assert not webpush.wants({**SUB, "prefs": webpush._prefs({"maxPrice": 80})}, deal, s)
+    assert not webpush.wants({**SUB, "prefs": webpush._prefs({"direct": True})}, deal, s)
+    assert webpush.wants({**SUB, "prefs": webpush._prefs({"direct": True})}, replace(deal, offer=make_offer(90)), s)
+
+
+def test_notification_period_prefix(cfg):
+    sender = FakeSender()
+    sub = {**SUB, "prefs": webpush._prefs({"periods": ["noel"]})}
+    notifier(cfg, sender, subs=[sub]).send_deals([xmas_good(cfg)], cfg)
+    (p,) = payloads(sender)
+    assert p["title"].startswith("🎄 Christmas Deals · ") and "Barcelone" in p["title"]
+    mine = {**SUB, "prefs": webpush._prefs({"tiers": [], "custom": [{"from": "2026-12-18", "to": "2026-12-28"}]})}
+    sender = FakeSender()
+    notifier(cfg, sender, subs=[mine]).send_deals([replace(xmas_good(cfg), periods=())], cfg)
+    assert payloads(sender)[0]["title"].startswith("📅 Mes dates · ")
+
+
+def test_custom_periods_of_registered_phones(cfg):
+    a = {**SUB, "prefs": webpush._prefs({"custom": [{"from": "2027-07-10", "to": "2027-07-31"}]})}
+    b = {**SUB, "endpoint": "https://fcm.googleapis.com/b",
+         "prefs": webpush._prefs({"custom": [{"from": "2027-07-10", "to": "2027-07-31"}, {"from": "2027-02-01", "to": "2027-02-08"}]})}
+    got = notifier(cfg, FakeSender(), subs=[a, b]).custom_periods()
+    assert [(p.start, p.end) for p in got] == [("2027-07-10", "2027-07-31"), ("2027-02-01", "2027-02-08")]
+    assert len({p.id for p in got}) == 2
+
+
+def test_export_periods_json_and_deal_badges(cfg, tmp_path):
+    d = site_export.deal_to_dict(xmas_good(cfg), cfg, NOW)
+    assert d["periods"] == [{"id": "noel", "name": "Christmas Deals", "emoji": "🎄"}]
+    cfg.periods.list = [XMAS.period]
+    now = 1_795_000_000.0  # 18/11/2026
+    store = Store(":memory:")
+    obs = lambda dest, dep, ret, price: store.log_observation(now - 3600, {"dest": dest, "origin": "LYS", "depart": dep, "ret": ret, "price": price})
+    obs("BCN", "2026-12-20", "2026-12-27", 120)
+    obs("BCN", "2026-12-21", "2026-12-28", 95)   # moins cher : garde pour BCN
+    obs("HKG", "2026-12-22", "2027-01-05", 500)  # retour apres la periode
+    obs("HKG", "2026-12-22", "2026-12-29", 610)
+    obs("BCN", "2026-11-25", "2026-11-30", 40)   # hors periode
+    store.log_observation(now - 60, {"price": 1})  # observation incomplete : ignoree
+    counts = site_export.export_site(cfg, store, tmp_path, now=now)
+    assert counts["periods.json"] == 1
+    (p,) = json.loads((tmp_path / "periods.json").read_text(encoding="utf-8"))
+    assert p["id"] == "noel" and p["first"] == "2026-12-19" and p["last"] == "2027-01-04"
+    assert [(b["dest"], b["price"]) for b in p["best"]] == [("BCN", 95), ("HKG", 610)]
+
+
+def test_scan_tags_deals_with_their_period(cfg):
+    from flightbot.periods import active_windows
+    cfg.periods.list = [XMAS.period]
+    today = date(2026, 10, 7)
+    client = FakeClient(prices={"BCN": 40, "HKG": 200})
+    res = run_scan(cfg, Store(":memory:"), client, [Recorder()], dry_run=True, limit=5, today=today,
+                   now_fn=lambda: NOW, sleep=lambda s: None, rng=random.Random(0), periods_only=True)
+    assert res.sent and all(d.periods and d.periods[0].period.id == "noel" for d in res.sent)
+    assert active_windows(cfg, today)

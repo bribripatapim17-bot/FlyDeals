@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from .periods import Period, custom_period, valid_day
+
 CHANNELS = ("discord_channels", "discord_webhook", "discord_dm", "email", "webpush")
 KINDS = ("short", "long")
 DISCORD_SLOTS = ("good", "great", "error", "status")  # un salon par niveau d'alerte + un salon d'infos du bot
@@ -92,6 +94,16 @@ class Webpush:
 
 
 @dataclass
+class Periods:
+    """Periodes de vacances cherchees en plus de la veille au hasard (voir periods.py)."""
+
+    share: float = 0.35  # part des requetes de chaque passage tiree dans une periode active
+    max_lead_days: int = 330  # Google Flights vend ~11 mois a l'avance
+    list: list[Period] = field(default_factory=list)
+    custom: list[Period] = field(default_factory=lambda: [])  # dates perso (AAAA-MM-JJ)
+
+
+@dataclass
 class Config:
     origins: dict[str, str]
     destinations: list[Destination]
@@ -108,6 +120,7 @@ class Config:
     alerts: Alerts = field(default_factory=Alerts)
     discord: Discord = field(default_factory=Discord)
     webpush: Webpush = field(default_factory=Webpush)
+    periods: Periods = field(default_factory=Periods)
     channels: list[str] = field(default_factory=lambda: ["discord_webhook"])
 
     def dest_name(self, code: str) -> str:
@@ -177,6 +190,50 @@ def _parse_origins(raw) -> tuple[dict[str, str], dict[str, tuple[str, ...]], dic
     return names, kinds, countries, notes
 
 
+PERIOD_KEYS = {"id", "name", "emoji", "from", "to", "stays"}
+
+
+def _parse_periods(raw) -> Periods:
+    if raw is None:
+        return Periods()
+    if not isinstance(raw, dict):
+        raise ConfigError("'periods' doit etre un bloc cle: valeur")
+    unknown = set(raw) - {"share", "max_lead_days", "list", "custom"}
+    if unknown:
+        raise ConfigError(f"Cle(s) inconnue(s) dans 'periods': {', '.join(sorted(unknown))}")
+    out = Periods(share=float(raw.get("share", 0.35)), max_lead_days=int(raw.get("max_lead_days", 330)))
+    if not 0 <= out.share <= 1:
+        raise ConfigError("periods.share doit etre entre 0 et 1")
+    ids: set[str] = set()
+    for i, item in enumerate(raw.get("list") or []):
+        where = f"periods.list[{i}]"
+        if not isinstance(item, dict) or not {"id", "from", "to"} <= set(item):
+            raise ConfigError(f"{where} doit avoir au moins id, from et to")
+        unknown = set(item) - PERIOD_KEYS
+        if unknown:
+            raise ConfigError(f"{where}: cle(s) inconnue(s) {sorted(unknown)}")
+        start, end = str(item["from"]), str(item["to"])
+        if not (valid_day(start) and valid_day(end)) or len(start) != len(end):
+            raise ConfigError(f"{where}: from/to au format MM-JJ (chaque annee) ou AAAA-MM-JJ")
+        stays = [int(x) for x in item.get("stays") or [4, 7]]
+        if not stays or min(stays) < 1:
+            raise ConfigError(f"{where}.stays doit contenir des durees >= 1 jour")
+        pid = str(item["id"])
+        if pid in ids:
+            raise ConfigError(f"{where}: id '{pid}' en double")
+        ids.add(pid)
+        out.list.append(Period(id=pid, name=str(item.get("name", pid)), emoji=str(item.get("emoji", "🗓️")),
+                               start=start, end=end, stays=stays))
+    for i, item in enumerate(raw.get("custom") or []):
+        if not isinstance(item, dict):
+            raise ConfigError(f"periods.custom[{i}] doit avoir from et to (AAAA-MM-JJ)")
+        p = custom_period(item.get("from"), item.get("to"), i + 1, str(item.get("name") or ""))
+        if p is None:
+            raise ConfigError(f"periods.custom[{i}]: from/to au format AAAA-MM-JJ, to apres from")
+        out.custom.append(p)
+    return out
+
+
 def parse_config(raw: dict[str, Any]) -> Config:
     if not isinstance(raw, dict):
         raise ConfigError("config.yaml vide ou invalide")
@@ -226,6 +283,7 @@ def parse_config(raw: dict[str, Any]) -> Config:
         alerts=_build(Alerts, raw.get("alerts"), "alerts"),
         discord=discord,
         webpush=webpush,
+        periods=_parse_periods(raw.get("periods")),
         **simple,
     )
     if stays:

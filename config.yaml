@@ -73,6 +73,26 @@ stays:                # durees de sejour testees (jours)
   short: [3, 4, 5]
   long: [7, 10, 14]
 
+# Periodes de vacances : une partie de chaque passage (share) cherche des dates DANS ces periodes,
+# meme loin (jusqu'a max_lead_days : Google vend ~11 mois a l'avance). La veille au hasard continue avec le reste.
+# Un voyage compte pour une periode s'il part le `from` ou apres et revient le `to` ou avant.
+# from/to : MM-JJ = chaque annee (dates approximatives des vacances scolaires, toutes zones), AAAA-MM-JJ = une fois.
+# Les prix de ces dates n'entrent pas dans le "prix habituel" (les vacances sont plus cheres que l'annee moyenne).
+# Dans l'appli : Reglages > Periodes de vacances (une categorie de notif par periode) et « Mes dates ».
+periods:
+  share: 0.35
+  max_lead_days: 330
+  list:
+    - {id: nouvel-an, name: "New Year Deals",  emoji: "🎆", from: "12-28", to: "01-03", stays: [4, 5, 6]}
+    - {id: noel,      name: "Christmas Deals", emoji: "🎄", from: "12-19", to: "01-04", stays: [5, 7, 10]}
+    - {id: hiver,     name: "Winter Deals",    emoji: "❄️", from: "02-06", to: "03-08", stays: [5, 7, 9]}
+    - {id: printemps, name: "Spring Deals",    emoji: "🌸", from: "04-03", to: "05-03", stays: [5, 7, 10]}
+    - {id: ete,       name: "Summer Deals",    emoji: "🌞", from: "07-03", to: "08-31", stays: [7, 10, 14, 21]}
+    - {id: toussaint, name: "Autumn Deals",    emoji: "🍂", from: "10-17", to: "11-02", stays: [4, 7, 9]}
+  # Tes propres dates (en plus de « Mes dates » dans l'appli), ex. :
+  # custom:
+  #   - {name: "Road trip USA", from: "2027-07-10", to: "2027-07-31"}
+
 # Seuils : % sous le prix "habituel" de la route -> 3 niveaux = 3 salons Discord
 thresholds:
   good_pct: 25        # 🟢 bonnes affaires : de 25 a 42 %
@@ -158,3 +178,21 @@ destinations:
   - {code: DEL, name: New Delhi,      country: IN, kind: long, ref_price: 650}
   - {code: MRU, name: Île Maurice,    country: MU, kind: long, ref_price: 900}
   - {code: RUN, name: La Réunion,     country: RE, kind: long, ref_price: 850}
+  # --- Monde (ajout v2) : prix de reference estimes, remplaces par l'historique observe ---
+  - {code: SFO, name: San Francisco,  country: US, kind: long, ref_price: 750}
+  - {code: ORD, name: Chicago,        country: US, kind: long, ref_price: 600}
+  - {code: MCO, name: Orlando,        country: US, kind: long, ref_price: 650}
+  - {code: LAS, name: Las Vegas,      country: US, kind: long, ref_price: 750}
+  - {code: BOS, name: Boston,         country: US, kind: long, ref_price: 550}
+  - {code: IAD, name: Washington,     country: US, kind: long, ref_price: 580}
+  - {code: HNL, name: Honolulu,       country: US, kind: long, ref_price: 1200}
+  - {code: YYZ, name: Toronto,        country: CA, kind: long, ref_price: 550}
+  - {code: MEX, name: Mexico,         country: MX, kind: long, ref_price: 750}
+  - {code: GIG, name: Rio de Janeiro, country: BR, kind: long, ref_price: 850}
+  - {code: EZE, name: Buenos Aires,   country: AR, kind: long, ref_price: 1000}
+  - {code: CPT, name: Le Cap,         country: ZA, kind: long, ref_price: 850}
+  - {code: SYD, name: Sydney,         country: AU, kind: long, ref_price: 1300}
+  - {code: HAN, name: Hanoï,          country: VN, kind: long, ref_price: 800}
+  - {code: HKT, name: Phuket,         country: TH, kind: long, ref_price: 800}
+  - {code: MLE, name: Maldives,       country: MV, kind: long, ref_price: 900}
+  - {code: SID, name: Cap-Vert (Sal), country: CV, kind: long, ref_price: 550}

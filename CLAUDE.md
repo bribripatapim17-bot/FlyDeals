@@ -18,9 +18,18 @@ Bot Python qui repère les vols pas chers / erreurs de tarif (Google Flights) au
 
 ## TrainDeals (mode Trains de la même appli)
 
-- `src/flightbot/trains.py` + `site/trains.js` : trains au départ de Nancy d'après l'open data SNCF (`tgvmax` = places MAX JEUNE à 0 €, `tarifs-tgv-inoui-ouigo` / `tarifs-intercites` = fourchettes de prix). Mis à jour par la SNCF chaque matin ; le bot ne retélécharge que si `data_processed` change.
-- Commande : `.venv/Scripts/python.exe -m flightbot trains --dry-run --out site/data`. Notifs : seulement les places 0 € apparues depuis le passage précédent, pour les téléphones qui ont activé `prefs.trains.max`.
+- `src/flightbot/trains.py` + `site/trains.js` : trains au départ des ~40 grandes gares de France (`trains.ORIGINS`) d'après l'open data SNCF (`tgvmax` = places MAX JEUNE à 0 €, `tarifs-tgv-inoui-ouigo` / `tarifs-intercites` = fourchettes de prix). Mis à jour par la SNCF chaque matin ; le bot ne retélécharge que si `data_processed` change.
+- Sortie : `site/data/trains/index.json` (les gares) + `site/data/trains/<id>.json` (une par gare, Paris ≈ 4 Mo). Correspondances 0 € seulement via Paris. État : `state/trains_v2.json` + `state/trains_seen_v2.json` (l'état v1 Nancy n'est pas relu, donc pas d'avalanche au passage en v2).
+- Commande : `.venv/Scripts/python.exe -m flightbot trains --dry-run --out site/data` (~1 min, ~175 000 trajets). Notifs : seulement les places 0 € apparues depuis le passage précédent, pour les téléphones qui ont activé `prefs.trains.max`, et seulement pour leur gare `prefs.trains.origin` (absente = `nancy`, les téléphones de la v1).
+- Branche `v2` (dossier `Desktop/flydeals-v2`, worktree git) : la v1 Nancy tourne toujours depuis `main`. Ne rien pousser ni déployer depuis `v2` sans accord.
 - Pas de prix payants en direct : SNCF Connect et Trainline sont protégés anti-robots (DataDome) — ne pas les scraper.
+
+## Périodes de vacances (v2)
+
+- `src/flightbot/periods.py` + `config.yaml` `periods:` (New Year, Christmas, Winter, Spring, Summer, Autumn Deals ; `MM-JJ` = chaque année, `AAAA-MM-JJ` = une fois). `share` (35 %) des requêtes de chaque passage tire sa date DANS une période active, jusqu'à `max_lead_days` (330). Les prix de ces dates n'entrent pas dans l'historique (`record_price=False`).
+- Les deals sont étiquetés (`Deal.periods`, `deals.json` → `periods`) ; `site/data/periods.json` = meilleurs prix par période (7 jours). Notifs : prefs `periods` (catégories : passent outre les niveaux), `custom` (« Mes dates », 3 max, que le bot cherche aussi), `maxPrice`, `direct`.
+- Scan ciblé : `.venv/Scripts/python.exe -m flightbot --dry-run --periods-only --limit 10`.
+- Spec et plan : `docs/superpowers/specs|plans/2026-11-28-periodes-vacances*`.
 
 ## Registre des téléphones
 

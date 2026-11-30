@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>FlyDeals lancement</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+  body { font-family: Inter, -apple-system, "Segoe UI", sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+  .layer { position: absolute; inset: 0; will-change: opacity, transform; }
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  /* fond avions : noir + halo bleu */
+  #bgFly { background: radial-gradient(900px 900px at 50% 38%, rgba(10, 132, 255, 0.28), transparent 70%), #000; }
+  #bgTrain { background: radial-gradient(900px 900px at 50% 40%, rgba(31, 94, 69, 0.14), transparent 70%), #f4f1ea; clip-path: circle(0px at 540px 330px); }
+  .eyebrow { font-size: 30px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(235, 235, 245, 0.6); }
+  .h1 { font-size: 92px; font-weight: 800; line-height: 1.02; letter-spacing: -0.03em; }
+  .h2 { font-size: 64px; font-weight: 800; line-height: 1.08; letter-spacing: -0.025em; }
+  .muted { color: rgba(235, 235, 245, 0.62); }
+  .blue { color: #0a84ff; }
+
+  /* scene 1 : le prix qui fond */
+  #s1 .route { font-size: 76px; font-weight: 800; letter-spacing: -0.02em; margin-top: 26px; }
+  #s1 .route span { color: #0a84ff; }
+  #s1 .old { font-size: 64px; font-weight: 700; color: rgba(235, 235, 245, 0.5); position: relative; margin-top: 70px; }
+  #s1 .old i { position: absolute; left: -8px; right: -8px; top: 50%; height: 6px; background: #ff453a; border-radius: 3px; transform-origin: left; }
+  #s1 .price { font-size: 300px; font-weight: 900; letter-spacing: -0.05em; line-height: 1; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  #s1 .pct { margin-top: 26px; font-size: 54px; font-weight: 800; color: #ff9f0a; background: rgba(255, 159, 10, 0.16); padding: 10px 34px; border-radius: 999px; }
+  #s1 .proof { margin-top: 44px; font-size: 30px; color: rgba(235, 235, 245, 0.55); font-weight: 600; }
+  #s1 .hook { position: absolute; top: 300px; left: 0; right: 0; text-align: center; font-size: 60px; font-weight: 800; letter-spacing: -0.02em; }
+
+  /* scene 2 : notifications */
+  .notif {
+    position: absolute; left: 70px; right: 70px; height: 190px; border-radius: 46px; padding: 30px 34px;
+    background: rgba(58, 58, 64, 0.72); backdrop-filter: blur(30px); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+    display: grid; grid-template-columns: 96px 1fr; gap: 26px; align-items: center;
+  }
+  .notif .icon { width: 96px; height: 96px; border-radius: 24px; background: linear-gradient(160deg, #3d9bff, #0a5fd8); display: grid; place-items: center; }
+  .notif .icon svg { width: 60px; height: 60px; }
+  .notif .top { display: flex; justify-content: space-between; font-size: 27px; color: rgba(235, 235, 245, 0.6); font-weight: 600; }
+  .notif .t { font-size: 34px; font-weight: 700; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .notif .b { font-size: 29px; color: rgba(235, 235, 245, 0.78); margin-top: 4px; white-space: nowrap; }
+  #s2 .title { position: absolute; left: 70px; right: 70px; top: 1150px; }
+
+  /* scene 3 : les aeroports */
+  #s3 .title { position: absolute; left: 70px; right: 70px; top: 290px; }
+  #map { position: absolute; left: 50px; top: 540px; width: 860px; height: 774px; }
+  #map text { font: 700 30px Inter, sans-serif; fill: #fff; }
+  #map .ap { fill: #0a84ff; }
+  #map .home { fill: #fff; }
+  #map line { stroke: #0a84ff; stroke-width: 3; stroke-dasharray: 10 10; opacity: 0.7; }
+
+  /* scene 4 : trains */
+  #s4 { color: #1d2b24; }
+  .pill { position: absolute; left: 50%; top: 290px; transform: translateX(-50%); display: grid; grid-template-columns: 1fr 1fr; padding: 8px; border-radius: 999px; background: rgba(120, 120, 128, 0.24); width: 600px; height: 100px; }
+  .pill span { display: grid; place-items: center; font-size: 36px; font-weight: 700; border-radius: 999px; z-index: 1; }
+  .pill .knob { position: absolute; top: 8px; bottom: 8px; left: 8px; width: 292px; border-radius: 999px; background: #0a84ff; z-index: 0; }
+  #s4 .tt { position: absolute; top: 420px; left: 0; right: 0; text-align: center; font: 700 130px/1 Fraunces, Georgia, serif; letter-spacing: -0.02em; }
+  #s4 .sub { position: absolute; top: 580px; left: 0; right: 0; text-align: center; font-size: 36px; font-weight: 600; color: rgba(29, 43, 36, 0.7); }
+  .tcard { position: absolute; left: 70px; right: 70px; top: 680px; background: #fffdf8; border-radius: 48px; padding: 52px 56px; box-shadow: 0 2px 0 rgba(29, 43, 36, 0.08), 0 30px 70px rgba(29, 43, 36, 0.12); }
+  .tcard .row { display: flex; justify-content: space-between; align-items: baseline; }
+  .tcard .to { font-size: 60px; font-weight: 800; letter-spacing: -0.02em; }
+  .tcard .zero { font-size: 104px; font-weight: 900; color: #1f5e45; letter-spacing: -0.04em; }
+  .tcard .day { font-size: 32px; font-weight: 600; color: rgba(29, 43, 36, 0.7); margin-top: 6px; }
+  .line { display: grid; grid-template-columns: auto 1fr auto; gap: 26px; align-items: center; margin-top: 50px; font-size: 52px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .track { position: relative; height: 22px; }
+  .track .rails { position: absolute; inset: 0; transform-origin: left;
+    background: linear-gradient(#1f5e45, #1f5e45) top / 100% 4px no-repeat, linear-gradient(#1f5e45, #1f5e45) bottom / 100% 4px no-repeat,
+      repeating-linear-gradient(90deg, #1f5e45 0 4px, transparent 4px 20px); opacity: 0.6; }
+  .track b { position: absolute; top: 50%; width: 26px; height: 26px; border-radius: 50%; border: 5px solid #1f5e45; background: #fffdf8; transform: translate(-50%, -50%); }
+  .track b.a { left: 0; } .track b.z { left: 100%; background: #1f5e45; }
+  .track .train { position: absolute; top: 50%; font-size: 46px; transform: translate(-50%, -62%); }
+  .badge { display: inline-block; margin-top: 46px; font-size: 34px; font-weight: 800; background: #1f5e45; color: #f4f1ea; padding: 12px 30px; border-radius: 999px; }
+  #s4 .claim { position: absolute; left: 70px; right: 70px; top: 1215px; text-align: center; font-size: 60px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+  #s4 .claim small { display: block; margin-top: 18px; font-size: 32px; font-weight: 600; color: rgba(29, 43, 36, 0.66); letter-spacing: 0; }
+
+  /* scene 5 : prix */
+  #s5 .title { position: absolute; left: 70px; right: 70px; top: 260px; text-align: center; }
+  .plan { position: absolute; left: 70px; right: 70px; border-radius: 48px; padding: 46px 52px; }
+  .plan.free { top: 400px; background: #1c1c1e; }
+  .plan.pro { top: 750px; background: linear-gradient(160deg, #0a84ff, #0058c9); box-shadow: 0 30px 90px rgba(10, 132, 255, 0.35); }
+  .plan .name { font-size: 34px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.8; }
+  .plan .amount { font-size: 96px; font-weight: 900; letter-spacing: -0.04em; margin-top: 6px; }
+  .plan .amount small { font-size: 40px; font-weight: 700; letter-spacing: 0; opacity: 0.85; }
+  .plan ul { list-style: none; padding: 0; margin-top: 18px; font-size: 34px; font-weight: 600; line-height: 1.5; }
+  .plan ul li::before { content: "✓  "; font-weight: 900; }
+  .plan .year { position: absolute; right: 52px; top: 52px; font-size: 32px; font-weight: 800; background: rgba(255, 255, 255, 0.2); padding: 10px 24px; border-radius: 999px; }
+  .stamp { position: absolute; left: 50%; top: 1215px; width: 840px; margin-left: -420px; text-align: center; padding: 34px 40px; border-radius: 40px; background: #ff9f0a; color: #1a1000; font-size: 44px; font-weight: 900; letter-spacing: -0.01em; line-height: 1.15; box-shadow: 0 24px 60px rgba(255, 159, 10, 0.35); }
+  .stamp small { display: block; font-size: 30px; font-weight: 700; margin-top: 8px; opacity: 0.85; }
+
+  /* scene 6 : fin */
+  #s6 .appicon { width: 260px; height: 260px; border-radius: 62px; background: linear-gradient(160deg, #3d9bff, #0a5fd8); display: grid; place-items: center; box-shadow: 0 40px 120px rgba(10, 132, 255, 0.45); }
+  #s6 .appicon svg { width: 160px; height: 160px; }
+  #s6 .brand { font-size: 120px; font-weight: 900; letter-spacing: -0.04em; margin-top: 50px; }
+  #s6 .tag { font-size: 40px; font-weight: 600; color: rgba(235, 235, 245, 0.7); margin-top: 18px; }
+  #s6 .cta { margin-top: 80px; font-size: 46px; font-weight: 800; background: #fff; color: #000; padding: 26px 64px; border-radius: 999px; }
+  #s6 .small { margin-top: 34px; font-size: 28px; color: rgba(235, 235, 245, 0.5); font-weight: 600; }
+</style></head>
+<body>
+<div id="stage">
+  <div class="layer" id="bgFly"></div>
+  <div class="layer" id="bgTrain"></div>
+
+  <!-- 1. le prix qui fond -->
+  <div class="layer center" id="s1">
+    <div class="hook" id="s1hook">Ce vol coûtait 357 €.</div>
+    <div class="eyebrow" id="s1eye">Aller-retour · janvier</div>
+    <div class="route" id="s1route">Paris <span>→</span> Reykjavik</div>
+    <div class="old" id="s1old">357 €<i id="s1strike"></i></div>
+    <div class="price" id="s1price">357 €</div>
+    <div class="pct" id="s1pct">−72 %</div>
+    <div class="proof" id="s1proof">Prix réel repéré par FlyDeals le 28 oct.</div>
+  </div>
+
+  <!-- 2. les notifications -->
+  <div class="layer" id="s2">
+    <div class="notif" id="n1" style="top:330px"><div class="icon"><svg viewBox="0 0 24 24"><path fill="#fff" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg></div>
+      <div><div class="top"><span>FLYDEALS</span><span>maintenant</span></div><div class="t">🔥 Paris-CDG → Reykjavik dès 100 €</div><div class="b">−72 % (habituel 357 €) · Gros deal</div></div></div>
+    <div class="notif" id="n2" style="top:550px"><div class="icon"><svg viewBox="0 0 24 24"><path fill="#fff" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg></div>
+      <div><div class="top"><span>FLYDEALS</span><span>il y a 2 min</span></div><div class="t">🔥 Genève → Agadir dès 77 €</div><div class="b">−74 % (habituel 293 €) · Gros deal</div></div></div>
+    <div class="notif" id="n3" style="top:770px"><div class="icon"><svg viewBox="0 0 24 24"><path fill="#fff" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg></div>
+      <div><div class="top"><span>FLYDEALS</span><span>il y a 9 min</span></div><div class="t">🔥 Bâle → Budapest dès 49 €</div><div class="b">−70 % (habituel 165 €) · Gros deal</div></div></div>
+    <div class="title" id="s2title"><div class="h2">Les prix cassés et les erreurs de tarif,<br><span class="blue">direct sur ton téléphone.</span></div>
+      <p class="muted" style="font-size:34px;font-weight:600;margin-top:28px">Le bot scanne les vols toutes les 2 h.</p></div>
+  </div>
+
+  <!-- 3. les departs -->
+  <div class="layer" id="s3">
+    <div class="title" id="s3title"><div class="eyebrow">Au départ de chez toi</div><div class="h2" style="margin-top:14px">16 aéroports à moins de <span class="blue">4 h de Nancy</span></div></div>
+    <svg id="map" viewBox="0 0 1000 900"></svg>
+  </div>
+
+  <!-- 4. trains -->
+  <div class="layer" id="s4">
+    <div class="pill" id="pill"><div class="knob" id="knob"></div><span id="pa" style="color:#fff">✈️ Avions</span><span id="pt" style="color:#fff">🚄 Trains</span></div>
+    <div class="tt" id="s4tt">TrainDeals</div>
+    <div class="sub" id="s4sub">Au départ de Nancy · toute la France</div>
+    <div class="tcard" id="tcard">
+      <div class="row"><span class="to">Marseille</span><span class="zero">0 €</span></div>
+      <div class="day">sam. 7 nov. · TGV direct</div>
+      <div class="line"><span>12:26</span><div class="track"><div class="rails" id="rails"></div><b class="a"></b><b class="z" id="tz"></b><span class="train" id="train">🚄</span></div><span>19:45</span></div>
+      <span class="badge" id="tbadge">Place MAX JEUNE libre</span>
+    </div>
+    <div class="claim" id="s4claim">Les places TGV à 0 € dès qu'elles se libèrent.<small>Pour les abonnés MAX JEUNE · données officielles SNCF</small></div>
+  </div>
+
+  <!-- 5. prix -->
+  <div class="layer" id="s5">
+    <div class="title" id="s5title"><div class="h2">Commence gratuit.</div></div>
+    <div class="plan free" id="pfree"><div class="name">Gratuit</div><div class="amount">0 €</div><ul><li>Les bonnes affaires</li></ul></div>
+    <div class="plan pro" id="ppro"><div class="name">Premium</div><div class="year" id="pyear">ou 29 €/an</div><div class="amount">3,99 €<small> /mois</small></div>
+      <ul><li>Jackpots et gros deals en direct</li><li>Tes destinations, tes aéroports</li><li>Trains à 0 € depuis Nancy</li></ul></div>
+    <div class="stamp" id="stamp">Lancement : 1,99 €/mois à vie<small>pour les 100 premiers abonnés</small></div>
+  </div>
+
+  <!-- 6. fin -->
+  <div class="layer center" id="s6">
+    <div class="appicon" id="s6icon"><svg viewBox="0 0 24 24"><path fill="#fff" d="M21 15.6v-1.8l-7.6-4.7V4.3c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5v4.8L3 13.8v1.8l7.6-2.3v4.9l-2 1.5v1.4l3.4-1 3.4 1v-1.4l-2-1.5v-4.9z"/></svg></div>
+    <div class="brand" id="s6brand">FlyDeals</div>
+    <div class="tag" id="s6tag">Vols cassés et trains à 0 € depuis Nancy</div>
+    <div class="cta" id="s6cta">Lien en bio</div>
+    <div class="small" id="s6small">Gratuit · Premium 3,99 €/mois</div>
+  </div>
+</div>
+
+<script>
+const QS = new URLSearchParams(location.search);
+// ?trains=0 : version sans la scene trains (elle a son propre Reel)
+const TRAINS = QS.get("trains") !== "0";
+const CUT = 10.3, SKIP = 3.5;
+const DURATION = TRAINS ? 19 : 19 - SKIP;
+const $ = (id) => document.getElementById(id);
+// trois accroches a tester (?hook=A|B|C) : le reste de la video est identique
+const HOOKS = {
+  A: "Ce vol coûtait 357 €.",        // chiffre choc
+  B: "Tu vis près de Nancy ?",       // interpellation locale
+  C: "On a trouvé ce vol à 100 €.",  // resultat d'abord
+};
+const HOOK = new URLSearchParams(location.search).get("hook") || "A";
+document.getElementById("s1hook").textContent = HOOKS[HOOK] || HOOKS.A;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const prog = (t, start, dur) => clamp((t - start) / dur);
+const easeOut = (p) => 1 - Math.pow(1 - p, 3);
+const easeInOut = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+const back = (p) => { const c = 1.6; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+function set(id, o = {}) {
+  const el = typeof id === "string" ? $(id) : id;
+  if (o.op !== undefined) el.style.opacity = o.op;
+  const tr = [];
+  if (o.x || o.y) tr.push(`translate(${o.x || 0}px, ${o.y || 0}px)`);
+  if (o.s !== undefined) tr.push(`scale(${o.s})`);
+  if (o.r) tr.push(`rotate(${o.r}deg)`);
+  el.style.transform = tr.join(" ");
+}
+/** apparition (monte + fondu) entre a et a+d, disparition entre b et b+d2 */
+function inOut(id, t, a, d, b, d2 = 0.35, dy = 60) {
+  const pin = easeOut(prog(t, a, d));
+  const pout = b === undefined ? 0 : easeInOut(prog(t, b, d2));
+  set(id, { op: pin * (1 - pout), y: (1 - pin) * dy - pout * 40 });
+}
+const scene = (t, a, b) => t >= a && t < b;
+
+// --- carte des aeroports (lat, lon)
+// [nom, lat, lon, decalage x, decalage y, ancrage] : etiquettes placees a la main pour ne pas se chevaucher
+const APS = [["Luxembourg", 49.63, 6.21, -24, 10, "end"], ["Bâle", 47.59, 7.53, -24, 10, "end"], ["Stuttgart", 48.69, 9.22, 0, 52, "middle"],
+  ["Francfort", 50.04, 8.56, 24, 10, "start"], ["Paris ×3", 49.0, 2.45, -24, 10, "end"], ["Zurich", 47.46, 8.55, 24, 10, "start"],
+  ["Cologne", 50.87, 7.14, 24, 10, "start"], ["Bruxelles ×2", 50.7, 4.47, -24, 10, "end"], ["Lyon", 45.73, 5.08, -24, 10, "end"],
+  ["Genève", 46.24, 6.11, 24, 10, "start"], ["Düsseldorf", 51.29, 6.77, 24, 10, "start"], ["Strasbourg", 48.54, 7.63, 0, 52, "middle"],
+  ["Karlsruhe", 48.78, 8.08, 0, -26, "middle"]];
+const P = ([lat, lon]) => [((lon - 1.2) / 8.8) * 900 + 50, ((51.8 - lat) / 6.6) * 820 + 40];
+const NANCY = P([48.69, 6.17]);
+const map = $("map");
+map.innerHTML = APS.map(([n, lat, lon, dx, dy, anchor], i) => {
+  const [x, y] = P([lat, lon]);
+  return `<g id="ap${i}"><line x1="${NANCY[0]}" y1="${NANCY[1]}" x2="${x}" y2="${y}"/><circle class="ap" cx="${x}" cy="${y}" r="14"/>
+    <text x="${x + dx}" y="${y + dy}" text-anchor="${anchor}">${n}</text></g>`;
+}).join("") + `<circle class="home" cx="${NANCY[0]}" cy="${NANCY[1]}" r="20"/><text x="${NANCY[0] - 30}" y="${NANCY[1] + 58}" text-anchor="end" style="font-size:38px;font-weight:900">Nancy</text>`;
+
+function render(t) {
+  if (!TRAINS && t >= CUT) t += SKIP;
+  // ---------- 1. prix qui fond (0 - 3.4)
+  const s1 = scene(t, 0, 3.6);
+  $("s1").style.display = s1 ? "" : "none";
+  if (s1) {
+    // l'accroche est lisible des la premiere image
+    const h = easeInOut(prog(t, 3.1, 0.35));
+    set("s1hook", { op: 1 - h, y: -40 * h });
+    inOut("s1eye", t, 0.0, 0.3, 3.1);
+    inOut("s1route", t, 0.0, 0.35, 3.1);
+    inOut("s1old", t, 0.9, 0.3, 3.1, 0.35, 20);
+    $("s1strike").style.transform = `scaleX(${easeOut(prog(t, 1.15, 0.35))})`;
+    const pc = easeOut(prog(t, 0.6, 1.4));
+    $("s1price").textContent = `${Math.round(357 - (357 - 100) * pc)} €`;
+    $("s1price").style.color = pc >= 1 ? "#fff" : `rgba(255,255,255,${0.55 + 0.45 * pc})`;
+    inOut("s1price", t, 0.1, 0.35, 3.1, 0.35, 40);
+    const pp = back(prog(t, 2.0, 0.45));
+    set("s1pct", { op: clamp(prog(t, 2.0, 0.2)) * (1 - prog(t, 3.1, 0.3)), s: 0.6 + 0.4 * pp });
+    inOut("s1proof", t, 2.3, 0.4, 3.1);
+  }
+  // ---------- 2. notifications (3.4 - 6.8)
+  const s2 = scene(t, 3.3, 7.0);
+  $("s2").style.display = s2 ? "" : "none";
+  if (s2) {
+    [["n1", 3.4], ["n2", 3.85], ["n3", 4.3]].forEach(([id, a]) => {
+      const p = back(prog(t, a, 0.55));
+      const out = easeInOut(prog(t, 6.5, 0.4));
+      set(id, { op: clamp(prog(t, a, 0.2)) * (1 - out), y: (1 - p) * -260 - out * 80, s: 0.92 + 0.08 * p });
+    });
+    inOut("s2title", t, 4.8, 0.5, 6.5, 0.4);
+  }
+  // ---------- 3. aeroports (6.8 - 10.2)
+  const s3 = scene(t, 6.8, 10.4);
+  $("s3").style.display = s3 ? "" : "none";
+  if (s3) {
+    inOut("s3title", t, 6.9, 0.5, 9.9);
+    APS.forEach((_, i) => {
+      const a = 7.3 + i * 0.12;
+      const p = back(prog(t, a, 0.45));
+      const out = easeInOut(prog(t, 9.9, 0.4));
+      const g = $(`ap${i}`);
+      g.style.opacity = clamp(prog(t, a, 0.2)) * (1 - out);
+      g.querySelector("line").style.strokeDashoffset = `${(1 - p) * 200}`;
+    });
+    set("map", { op: 1 - easeInOut(prog(t, 9.9, 0.4)), s: 0.96 + 0.04 * easeOut(prog(t, 6.9, 3)) });
+  }
+  // ---------- 4. trains (10.2 - 13.8)
+  const wipe = easeInOut(prog(t, 10.55, 0.7));
+  const unwipe = easeInOut(prog(t, 13.5, 0.5));
+  $("bgTrain").style.clipPath = `circle(${(wipe * (1 - unwipe)) * 2300}px at 840px 340px)`;
+  const s4 = scene(t, 10.2, 14.0);
+  $("s4").style.display = s4 ? "" : "none";
+  if (s4) {
+    inOut("pill", t, 10.2, 0.3, 13.5, 0.35, 0);
+    $("pill").style.transform = "translateX(-50%)";
+    const k = easeInOut(prog(t, 10.5, 0.45));
+    $("knob").style.transform = `translateX(${k * 292}px)`;
+    $("knob").style.background = k > 0.5 ? "#1f5e45" : "#0a84ff";
+    $("pill").style.background = k > 0.5 ? "rgba(29,43,36,0.1)" : "rgba(120,120,128,0.24)";
+    $("pa").style.color = k > 0.5 ? "rgba(29,43,36,0.7)" : "#fff";
+    $("pt").style.color = k > 0.5 ? "#f4f1ea" : "rgba(235,235,245,0.6)";
+    inOut("s4tt", t, 10.9, 0.5, 13.5);
+    inOut("s4sub", t, 11.05, 0.5, 13.5);
+    inOut("tcard", t, 11.2, 0.55, 13.5, 0.35, 120);
+    const tr = easeInOut(prog(t, 11.7, 1.1));
+    $("rails").style.transform = `scaleX(${tr})`;
+    $("train").style.left = `${tr * 100}%`;
+    $("train").style.opacity = tr > 0 && tr < 1 ? 1 : 0;
+    $("tz").style.opacity = tr >= 1 ? 1 : 0.2;
+    const bp = back(prog(t, 12.6, 0.4));
+    set("tbadge", { op: clamp(prog(t, 12.6, 0.15)), s: 0.7 + 0.3 * bp });
+    inOut("s4claim", t, 12.2, 0.5, 13.5);
+  }
+  // ---------- 5. prix (13.8 - 16.4)
+  const s5 = scene(t, 13.8, 16.6);
+  $("s5").style.display = s5 ? "" : "none";
+  if (s5) {
+    inOut("s5title", t, 13.85, 0.4, 16.2);
+    inOut("pfree", t, 14.0, 0.45, 16.2, 0.35, 90);
+    inOut("ppro", t, 14.25, 0.5, 16.2, 0.35, 120);
+    const sp = back(prog(t, 14.9, 0.45));
+    set("stamp", { op: clamp(prog(t, 14.9, 0.15)) * (1 - prog(t, 16.2, 0.3)), s: 1.5 - 0.5 * sp, r: -4 + 2 * sp });
+    $("stamp").style.transform += " translateX(0)";
+  }
+  // ---------- 6. fin (16.4 - 18)
+  const s6 = scene(t, 16.4, 19.1);
+  $("s6").style.display = s6 ? "" : "none";
+  if (s6) {
+    const ip = back(prog(t, 16.45, 0.5));
+    set("s6icon", { op: clamp(prog(t, 16.45, 0.2)), s: 0.5 + 0.5 * ip });
+    inOut("s6brand", t, 16.65, 0.4);
+    inOut("s6tag", t, 16.8, 0.4);
+    const cp = back(prog(t, 17.0, 0.4));
+    set("s6cta", { op: clamp(prog(t, 17.0, 0.15)), s: 0.8 + 0.2 * cp });
+    inOut("s6small", t, 17.15, 0.4);
+  }
+}
+window.render = render;
+window.DURATION = DURATION;
+// apercu dans un navigateur : lecture en boucle
+if (!new URLSearchParams(location.search).has("frames")) {
+  const t0 = performance.now();
+  const loop = () => { render(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); };
+  document.fonts.ready.then(loop);
+} else {
+  render(0);
+}
+</script>
+</body></html>

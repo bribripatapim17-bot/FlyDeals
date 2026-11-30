@@ -15,6 +15,7 @@ import hmac
 import json
 import logging
 import re
+from datetime import date
 from typing import Callable
 
 import requests
@@ -26,6 +27,7 @@ from py_vapid import Vapid
 from .analyze import TIER_ERROR, TIER_RANK, Deal
 from .config import Config, Webpush
 from .notify import TIER_STYLE, NotifyError
+from .periods import CUSTOM_EMOJI, CUSTOM_NAME, Period, custom_period
 
 log = logging.getLogger(__name__)
 TTL_SECONDS = 12 * 3600  # une notif reste en attente 12 h si le telephone est hors ligne
@@ -80,6 +82,56 @@ def _stations(value) -> list[str]:
     return sorted({str(v).strip()[:60] for v in value if str(v).strip()})[:200]
 
 
+_ORIGIN_ID = re.compile(r"^[a-z0-9-]{2,40}$")
+
+
+def _train_origin(value) -> str | None:
+    """Identifiant de la gare de depart TrainDeals (ex. « lyon ») ; absent = Nancy (telephones de la v1)."""
+    v = str(value or "").strip().lower()
+    return v if _ORIGIN_ID.match(v) else None
+
+
+MAX_CUSTOM = 3  # dates perso par appareil
+MAX_PRICE = 20000
+
+
+def _period_ids(value) -> list[str]:
+    """Categories de periodes cochees (ids de config.yaml, ex. « ete »), dans l'ordre, sans doublon."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for v in value:
+        v = v.strip().lower() if isinstance(v, str) else ""
+        if _ORIGIN_ID.match(v) and v not in out:
+            out.append(v)
+    return out[:20]
+
+
+def _custom(value) -> list[dict]:
+    """Dates perso {from, to} (AAAA-MM-JJ, to apres from), 3 au plus ; le reste est ignore."""
+    if not isinstance(value, list):
+        return []
+    out: list[dict] = []
+    for item in value:
+        if isinstance(item, dict) and custom_period(item.get("from"), item.get("to"), 0):
+            rng = {"from": str(item["from"]).strip(), "to": str(item["to"]).strip()}
+            if rng not in out:
+                out.append(rng)
+        if len(out) >= MAX_CUSTOM:
+            break
+    return out
+
+
+def _max_price(value) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return None
+    return v if 0 < v <= MAX_PRICE else None
+
+
 def _prefs(raw) -> dict:
     """Preferences d'un appareil. `tiers` = None : pas choisi -> regle par defaut de config.yaml."""
     raw = raw if isinstance(raw, dict) else {}
@@ -88,8 +140,45 @@ def _prefs(raw) -> dict:
     trains = raw.get("trains") if isinstance(raw.get("trains"), dict) else {}
     return {
         "tiers": tiers, "dests": _codes(raw.get("dests")), "origins": _codes(raw.get("origins")),
-        "trains": {"max": trains.get("max") is True, "dests": _stations(trains.get("dests"))},
+        "trains": {"max": trains.get("max") is True, "dests": _stations(trains.get("dests")),
+                   "origin": _train_origin(trains.get("origin"))},
+        "periods": _period_ids(raw.get("periods")), "custom": _custom(raw.get("custom")),
+        "maxPrice": _max_price(raw.get("maxPrice")), "direct": raw.get("direct") is True,
     }
+
+
+def _phone_period(rng: dict) -> Period | None:
+    """Les dates perso d'un telephone, en periode (id stable tire des dates : pas de collision entre telephones)."""
+    return custom_period(rng.get("from"), rng.get("to"), f"{rng.get('from')}_{rng.get('to')}")
+
+
+def holiday_label(sub: dict, deal: Deal) -> str | None:
+    """« emoji Nom » de la periode qui interesse CET appareil (categorie cochee, sinon dates perso, sinon la 1re)."""
+    p = sub.get("prefs") or {}
+    for w in deal.periods:
+        if w.period.id in (p.get("periods") or ()):
+            return f"{w.period.emoji} {w.period.name}"
+    if _custom_hit(p, deal):
+        return f"{CUSTOM_EMOJI} {CUSTOM_NAME}"
+    if deal.periods:
+        return f"{deal.periods[0].period.emoji} {deal.periods[0].period.name}"
+    return None
+
+
+def _custom_hit(prefs: dict, deal: Deal) -> bool:
+    """Une des dates du deal tient-elle dans les dates perso de l'appareil ?"""
+    for rng in prefs.get("custom") or ():
+        mine = _phone_period(rng)
+        if mine:
+            first, last = date.fromisoformat(mine.start), date.fromisoformat(mine.end)
+            if any(first <= d and r <= last for d, r in deal.all_dates()):
+                return True
+    return False
+
+
+def _in_my_periods(sub: dict, deal: Deal) -> bool:
+    p = sub.get("prefs") or {}
+    return any(w.period.id in (p.get("periods") or ()) for w in deal.periods) or _custom_hit(p, deal)
 
 
 def parse_subscriptions(raw: str) -> list[dict]:
@@ -173,10 +262,16 @@ def wants(sub: dict, deal: Deal, settings: Webpush) -> bool:
     """Cet appareil veut-il etre notifie de ce deal ?"""
     p = sub.get("prefs") or {}
     tiers = p.get("tiers")
-    if tiers is None:
+    if _in_my_periods(sub, deal):
+        pass  # periode cochee ou dates perso : toutes les bonnes affaires comptent
+    elif tiers is None:
         if TIER_RANK[deal.tier] < TIER_RANK[settings.min_tier]:
             return False
     elif deal.tier not in tiers:
+        return False
+    if p.get("maxPrice") and deal.price > p["maxPrice"]:
+        return False
+    if p.get("direct") and deal.offer.stops > 0:
         return False
     if p.get("dests") and deal.task.dest not in p["dests"]:
         return False
@@ -185,11 +280,13 @@ def wants(sub: dict, deal: Deal, settings: Webpush) -> bool:
     return True
 
 
-def deal_notification(deal: Deal, cfg: Config) -> dict:
+def deal_notification(deal: Deal, cfg: Config, holiday: str | None = None) -> dict:
     emoji, label, _ = TIER_STYLE[deal.tier]
     t = deal.task
     dates = 1 + len(deal.alternatives)
     prefix = "🧪 EXEMPLE FICTIF · " if deal.sample else ""
+    if holiday:
+        prefix += f"{holiday} · "
     return {
         "title": f"{prefix}{emoji} {cfg.origin_name(t.origin)} → {cfg.dest_name(t.dest)} dès {deal.price} €",
         "body": f"−{deal.pct_off:.0f} % (habituel {deal.ref} €) · {dates} date{'s' if dates > 1 else ''} · {label}",
@@ -257,7 +354,7 @@ class WebPushNotifier:
                 log.info("web push %s : 0 notif (aucune offre ne correspond a ses choix)", device_id(sub))
                 continue
             if len(chosen) > self._settings.max_per_run:
-                first = deal_notification(chosen[0], cfg)
+                first = deal_notification(chosen[0], cfg, holiday_label(sub, chosen[0]))
                 batch = [({
                     **first,
                     "title": f"✈️ {len(chosen)} bons plans — {first['title']}",
@@ -265,7 +362,7 @@ class WebPushNotifier:
                     "tag": "flydeals-resume",
                 }, any(d.tier == TIER_ERROR for d in chosen))]
             else:
-                batch = [(deal_notification(d, cfg), d.tier == TIER_ERROR) for d in chosen]
+                batch = [(deal_notification(d, cfg, holiday_label(sub, d)), d.tier == TIER_ERROR) for d in chosen]
             sent = 0
             for payload, urgent in batch:
                 attempts += 1
@@ -276,6 +373,16 @@ class WebPushNotifier:
                     sent += 1
             log.info("web push %s : %d notif envoyee(s) sur %d", device_id(sub), sent, len(batch))
         self._conclude(attempts, problems)
+
+    def custom_periods(self) -> list[Period]:
+        """Dates perso de tous les telephones (sans doublon) : le bot les cherche en plus des periodes de config."""
+        out: list[Period] = []
+        for sub in self._subs:
+            for rng in (sub.get("prefs") or {}).get("custom") or ():
+                p = _phone_period(rng)
+                if p and all((p.start, p.end) != (q.start, q.end) for q in out):
+                    out.append(p)
+        return out
 
     def send_each(self, make_payload: Callable[[dict], dict | None]) -> int:
         """Une notif sur mesure par appareil (None = rien pour lui). Renvoie le nombre d'appareils notifies."""
