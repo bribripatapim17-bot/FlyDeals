@@ -74,7 +74,7 @@ def test_config_periods_parsed():
     cfg = _cfg({"share": 0.5, "list": [NY, ETE]})
     assert cfg.periods.share == 0.5
     assert [p.id for p in cfg.periods.list] == ["nouvel-an", "ete"]
-    assert cfg.periods.list[0].stays == [4, 5, 6]
+    assert cfg.periods.list[0].stays == (4, 5, 6)
 
 
 def test_unknown_period_key_rejected():
@@ -89,3 +89,43 @@ def test_unknown_period_key_rejected():
 def test_no_periods_section_is_fine():
     cfg = parse_config({"origins": {"LYS": "Lyon"}, "destinations": [{"code": "JFK", "kind": "long"}]})
     assert cfg.periods.list == [] and active_windows(cfg, date(2026, 11, 28)) == []
+
+
+def test_window_end_capped_at_sale_horizon():
+    autumn = {"id": "toussaint", "name": "Autumn Deals", "from": "10-17", "to": "11-02", "stays": [4, 7]}
+    cfg = _cfg({"list": [autumn]})
+    (w,) = active_windows(cfg, date(2026, 11, 30))
+    assert w.first == date(2027, 10, 17) and w.last == date(2027, 10, 26)  # J+330, pas le 02/11
+
+
+def test_bad_numbers_in_periods_give_config_error():
+    with pytest.raises(ConfigError):
+        _cfg({"share": "35%"})
+    with pytest.raises(ConfigError):
+        _cfg({"list": [{**NY, "stays": [7, "deux"]}]})
+
+
+def test_period_windows_are_hashable():
+    cfg = _cfg({"list": [NY]})
+    (w,) = active_windows(cfg, date(2026, 11, 28))
+    assert hash(w) == hash(w)
+
+
+def test_priceless_period_scan_keeps_route_not_empty(tmp_path):
+    from flightbot.store import Store
+
+    store = Store(str(tmp_path / "s.db"))
+    store.record_scan("LYS", "JFK", 450, 1000.0)
+    store.record_scan("LYS", "JFK", None, 2000.0, record_price=False)
+    last_min = store._db.execute("SELECT last_min FROM routes WHERE origin='LYS' AND dest='JFK'").fetchone()[0]
+    store.close()
+    assert last_min == 450
+
+
+def test_period_deal_has_its_own_anti_duplicate():
+    from flightbot.cli import route_key
+    from flightbot.planner import Task
+
+    plain = Task("LYS", "JFK", date(2027, 3, 1), date(2027, 3, 8), "long")
+    summer = Task("LYS", "JFK", date(2027, 7, 10), date(2027, 7, 20), "long", period="ete")
+    assert route_key(plain) != route_key(summer)

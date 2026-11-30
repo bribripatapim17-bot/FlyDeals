@@ -52,14 +52,15 @@ class ScanResult:
 
 
 def route_key(task: planner.Task) -> str:
-    return f"{task.origin}-{task.dest}"
+    # une periode de vacances a son propre anti-doublon : une alerte de dates ordinaires ne la masque pas
+    return f"{task.origin}-{task.dest}" + (f"@{task.period}" if task.period else "")
 
 
 def _group_by_route(deals: list[Deal]) -> list[list[Deal]]:
     """Regroupe les deals par route ; dans chaque groupe le moins cher d'abord, groupes tries par interet."""
-    groups: dict[tuple[str, str], list[Deal]] = {}
+    groups: dict[tuple, list[Deal]] = {}
     for d in deals:
-        groups.setdefault(d.task.route, []).append(d)
+        groups.setdefault((d.task.route, d.task.period), []).append(d)  # une periode = un groupe a part
     for g in groups.values():
         g.sort(key=lambda d: (d.price, d.task.depart))
     return sorted(groups.values(), key=lambda g: (-analyze.TIER_RANK[g[0].tier], -g[0].pct_off))
@@ -168,7 +169,9 @@ def run_scan(
             route_key(g[0].task), g[0].price, now, cfg.alerts.realert_after_hours, cfg.alerts.rebound_drop_pct
         )
     ]
-    selected = groups[: cfg.alerts.max_per_run]
+    # plafond a part pour les periodes de vacances : un gros deal ordinaire ne chasse pas une bonne affaire d'ete
+    selected = ([g for g in groups if not g[0].task.period][: cfg.alerts.max_per_run]
+                + [g for g in groups if g[0].task.period][: cfg.alerts.max_per_run])
     if len(groups) > len(selected):
         log.info("%d autre(s) route(s) non envoyee(s) (plafond max_per_run)", len(groups) - len(selected))
 

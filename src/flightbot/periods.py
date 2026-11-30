@@ -6,7 +6,7 @@ Un voyage appartient a une periode s'il part le premier jour ou apres et revient
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Iterable
 
@@ -20,14 +20,14 @@ CUSTOM_EMOJI = "📅"
 CUSTOM_NAME = "Mes dates"
 
 
-@dataclass
+@dataclass(frozen=True)
 class Period:
     id: str
     name: str
     emoji: str = "🗓️"
     start: str = ""  # "MM-DD" (chaque annee) ou "YYYY-MM-DD"
     end: str = ""
-    stays: list[int] = field(default_factory=lambda: [4, 7])
+    stays: tuple[int, ...] = (4, 7)
 
     @property
     def absolute(self) -> bool:
@@ -72,12 +72,11 @@ def _occurrence(p: Period, year: int) -> tuple[date, date] | None:
 
 def _window(p: Period, start: date, end: date, today: date, min_lead: int, max_lead: int) -> Window | None:
     first = max(start, today + timedelta(days=min_lead))
+    last = min(end, today + timedelta(days=max_lead))  # au-dela, Google ne vend pas encore : retour trop loin
     shortest = min(p.stays)
-    if first + timedelta(days=shortest) > end:
-        return None  # plus aucun sejour ne tient dans ce qu'il reste de la periode
-    if first > today + timedelta(days=max_lead):
-        return None  # trop loin : pas encore en vente
-    return Window(p, first, end)
+    if first + timedelta(days=shortest) > last:
+        return None  # plus aucun sejour ne tient dans ce qu'il reste de la periode (ou de l'horizon de vente)
+    return Window(p, first, last)
 
 
 def resolve(p: Period, today: date, min_lead: int, max_lead: int) -> Window | None:
@@ -119,7 +118,7 @@ def custom_period(start: str, end: str, idx: int | str, name: str = CUSTOM_NAME)
     length = (date.fromisoformat(end) - date.fromisoformat(start)).days
     if length < 1:
         return None
-    stays = [s for s in CUSTOM_STAYS if s <= length] or [length]
+    stays = tuple(s for s in CUSTOM_STAYS if s <= length) or (length,)
     return Period(id=f"perso-{idx}", name=name or CUSTOM_NAME, emoji=CUSTOM_EMOJI, start=start, end=end, stays=stays)
 
 

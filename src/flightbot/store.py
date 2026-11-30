@@ -70,9 +70,12 @@ class Store:
         bon marche*, donc les compter biaiserait le "prix habituel" vers le bas.
         """
         ts = time.time() if now is None else now
+        # `record_price=False` sans prix (periode lointaine, date voisine) : ne pas faire passer la route pour vide
+        keep_min = min_price is None and not record_price
         self._db.execute(
             "INSERT INTO routes(origin, dest, last_scanned, last_min) VALUES(?,?,?,?) "
-            "ON CONFLICT(origin, dest) DO UPDATE SET last_scanned=excluded.last_scanned, last_min=excluded.last_min",
+            "ON CONFLICT(origin, dest) DO UPDATE SET last_scanned=excluded.last_scanned, "
+            + ("last_min=routes.last_min" if keep_min else "last_min=excluded.last_min"),
             (origin, dest, ts, min_price),
         )
         if min_price is not None and record_price:

@@ -201,7 +201,10 @@ def _parse_periods(raw) -> Periods:
     unknown = set(raw) - {"share", "max_lead_days", "list", "custom"}
     if unknown:
         raise ConfigError(f"Cle(s) inconnue(s) dans 'periods': {', '.join(sorted(unknown))}")
-    out = Periods(share=float(raw.get("share", 0.35)), max_lead_days=int(raw.get("max_lead_days", 330)))
+    try:
+        out = Periods(share=float(raw.get("share", 0.35)), max_lead_days=int(raw.get("max_lead_days", 330)))
+    except (TypeError, ValueError):
+        raise ConfigError("periods.share (nombre entre 0 et 1) et periods.max_lead_days (jours) doivent etre des nombres")
     if not 0 <= out.share <= 1:
         raise ConfigError("periods.share doit etre entre 0 et 1")
     ids: set[str] = set()
@@ -215,7 +218,10 @@ def _parse_periods(raw) -> Periods:
         start, end = str(item["from"]), str(item["to"])
         if not (valid_day(start) and valid_day(end)) or len(start) != len(end):
             raise ConfigError(f"{where}: from/to au format MM-JJ (chaque annee) ou AAAA-MM-JJ")
-        stays = [int(x) for x in item.get("stays") or [4, 7]]
+        try:
+            stays = tuple(int(x) for x in item.get("stays") or [4, 7])
+        except (TypeError, ValueError):
+            raise ConfigError(f"{where}.stays doit etre une liste de durees en jours, ex. [5, 7, 10]")
         if not stays or min(stays) < 1:
             raise ConfigError(f"{where}.stays doit contenir des durees >= 1 jour")
         pid = str(item["id"])
