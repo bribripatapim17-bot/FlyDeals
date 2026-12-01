@@ -11,7 +11,7 @@ Bot Python qui repère les vols pas chers / erreurs de tarif (Google Flights) au
 
 ## Où tourne quoi
 
-- Cloud : GitHub Actions `bribripatapim17-bot/FlyDeals`, `.github/workflows/scan.yml`, toutes les heures, 90 requêtes (dépôt public depuis le 30/11 : minutes illimitées). Lancé à hh:07 par le worker Cloudflare `flydeals-cron` (`cron-worker/`, secret GH_TOKEN = jeton GitHub « Actions: write » qui expire dans 1 an) ; le cron GitHub (toutes les 6 h) n'est qu'un secours, état SQLite gardé via `actions/cache`.
+- Cloud : GitHub Actions `bribripatapim17-bot/FlyDeals`, `.github/workflows/scan.yml`, toutes les heures, 120 requêtes (dépôt public depuis le 30/11 : minutes illimitées). Lancé à hh:07 par le worker Cloudflare `flydeals-cron` (`cron-worker/`, secret GH_TOKEN = jeton GitHub « Actions: write » qui expire dans 1 an) ; le cron GitHub (toutes les 6 h) n'est qu'un secours, état SQLite gardé via `actions/cache`.
 - Secrets = **Environment secrets** de l'environnement GitHub nommé `DISCORD_BOT_TOKEN` (pas des repository secrets).
 - Site : Cloudflare Pages, projet `flydeals`, https://flydeals-2ho.pages.dev, publié par le workflow (`site/` + `site/data/` exporté).
 - La tâche planifiée Windows locale est désactivée : un seul mode à la fois, sinon doublons d'alertes.
@@ -33,5 +33,5 @@ Bot Python qui repère les vols pas chers / erreurs de tarif (Google Flights) au
 - « Accepté par le service push » ne prouve pas la réception (Apple a accepté des notifs jamais affichées). Comparer l'empreinte `…xxxxxx` des logs avec la fin de l'adresse push affichée dans l'appli.
 - Discord : champ d'embed ≤ 1024 caractères, ≤ 10 embeds et ~6000 caractères par message.
 - PowerShell 5.1 écrit en ANSI par défaut : écrire les fichiers (surtout `site/*.js`) avec l'outil Write ou en UTF-8 explicite.
-- Jackpot (`error`) seulement sur une route avec historique propre ; sinon rétrogradé en gros deal. Les prix des relances « dates voisines » n'entrent pas dans l'historique.
+- Jackpot (`error`) seulement à −70 % et plus, sur une route avec historique propre d'au moins 15 relevés (`thresholds.error_min_samples`) ; sinon rétrogradé en gros deal (durci le 01/12 : trop de promos easyJet/Ryanair à −63 % classées jackpot). Les prix des relances « dates voisines » n'entrent pas dans l'historique.
 - Le service worker (`site/sw.js`) est en « réseau d'abord » : changer `VERSION` quand on modifie le shell de l'appli.

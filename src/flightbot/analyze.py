@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from dataclasses import dataclass
 from datetime import date
@@ -86,6 +87,12 @@ def classify(pct_off: float, cfg: Config) -> str | None:
     return None
 
 
+def _samples(source: str) -> int:
+    """Nombre de releves derriere le prix habituel (« historique route (12 obs.) » -> 12)."""
+    m = re.search(r"\((\d+) obs", source)
+    return int(m.group(1)) if m else 0
+
+
 def discount_pct(price: int, ref: int) -> float:
     return (ref - price) / ref * 100.0 if ref > 0 else 0.0
 
@@ -101,7 +108,7 @@ def evaluate(task: Task, best: Offer, ref: int, source: str, cfg: Config) -> Dea
         return None
     if source == "estimation" and pct < cfg.thresholds.estimation_min_pct:
         return None  # reference non calibree : on n'alerte que sur un ecart net
-    if tier == TIER_ERROR and not source.startswith("historique route"):
+    if tier == TIER_ERROR and (not source.startswith("historique route") or _samples(source) < cfg.thresholds.error_min_samples):
         # Le jackpot (avec mention @toi) exige le prix habituel de CETTE route. Une estimation, ou une mediane
         # de destination qui melange toutes les origines et toutes les dates (Charleroi low-cost et Strasbourg
         # a Noel dans le meme panier), gonfle le "prix habituel" et fabrique de faux jackpots.

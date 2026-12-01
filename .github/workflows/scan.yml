@@ -1,7 +1,7 @@
 name: scan-flights
 
 # Depot PUBLIC depuis le 30/11/2026 : minutes GitHub illimitees.
-# Un scan par heure, 90 requetes (~6 min), lance par le worker Cloudflare `flydeals-cron` (les crons GitHub sautent des passages). Paliers : 60 OK (30/11) -> 90 -> 120 ; au premier blocage (alerte dans #radar), redescendre d'un cran.
+# Un scan par heure, 120 requetes (~8 min), lance par le worker Cloudflare `flydeals-cron` (les crons GitHub sautent des passages). Paliers : 60 OK (30/11) -> 90 OK (01/12, 13 passages sans echec) -> 120 ; au premier blocage (alerte dans #radar), redescendre d'un cran.
 # Attention : GitHub desactive les crons d'un depot public sans activite (commit) pendant 60 jours.
 on:
   schedule:
@@ -14,7 +14,7 @@ on:
         default: false
       limit:
         description: "Nombre max de requetes Google"
-        default: "90"
+        default: "120"
       push_test:
         description: "Envoyer seulement une notif de test aux telephones abonnes (pas de scan)"
         type: boolean
@@ -74,7 +74,7 @@ jobs:
           FLIGHTBOT_PROXY: ${{ secrets.FLIGHTBOT_PROXY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           WEBPUSH_SUBSCRIPTIONS: ${{ secrets.WEBPUSH_SUBSCRIPTIONS }}
-        run: python -m flightbot --limit ${{ inputs.limit || '90' }} ${{ inputs.dry_run == true && '--dry-run' || '' }}
+        run: python -m flightbot --limit ${{ inputs.limit || '120' }} ${{ inputs.dry_run == true && '--dry-run' || '' }}
 
       # Site (PWA) sur Cloudflare Pages : seulement si les secrets CLOUDFLARE_* existent.
       - name: Exporter les donnees du site

@@ -36,6 +36,8 @@ class Thresholds:
     # Tant que le prix "habituel" n'est qu'une estimation de config.yaml (pas d'historique observe),
     # on exige au moins cet ecart pour alerter : evite les fausses alertes des premiers jours.
     estimation_min_pct: float = 40.0
+    # Jackpot seulement si le prix habituel de la route repose sur au moins N releves ; sinon gros deal.
+    error_min_samples: int = 8
 
 
 @dataclass

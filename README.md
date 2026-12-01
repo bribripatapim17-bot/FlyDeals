@@ -13,8 +13,8 @@ Chaque alerte regroupe une route et propose **plusieurs dates** (jusqu'à 5), av
 | Salon Discord | Niveau | Réduction vs prix habituel |
 |---|---|---|
 | 🟢 `bonnes-affaires` | Bonne affaire | 25 à 42 % |
-| 🔥 `gros-deals` | Gros deal | 42 à 60 % |
-| 🚨 `jackpot-à-ne-pas-rater` | **Jackpot** : erreur de tarif probable | 60 % et plus (+ mention @toi) |
+| 🔥 `gros-deals` | Gros deal | 42 à 70 % |
+| 🚨 `jackpot-à-ne-pas-rater` | **Jackpot** : erreur de tarif probable | 70 % et plus, sur une route avec au moins 15 relevés (+ mention @toi) |
 | 🛰️ `radar` | Infos techniques du bot (scan bloqué…) | — |
 
 Seuils réglables dans `config.yaml` (`thresholds:`). Tant que le prix « habituel » n'est qu'une de mes estimations (premiers jours), il faut ≥ 40 % pour être alerté, et **le niveau jackpot (avec mention @toi) est réservé aux routes « calibrées »** : au moins 8 prix relevés sur CETTE route. Une estimation, ou une médiane qui mélange toutes les origines vers une destination, plafonne à « gros deal ».

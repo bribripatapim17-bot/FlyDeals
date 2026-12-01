@@ -76,11 +76,12 @@ stays:                # durees de sejour testees (jours)
 # Seuils : % sous le prix "habituel" de la route -> 3 niveaux = 3 salons Discord
 thresholds:
   good_pct: 25        # 🟢 bonnes affaires : de 25 a 42 %
-  great_pct: 42       # 🔥 gros deals      : de 42 a 60 %
-  error_pct: 60       # 🚨 jackpot         : 60 % et plus (erreur de tarif probable)
+  great_pct: 42       # 🔥 gros deals      : de 42 a 70 %
+  error_pct: 70       # 🚨 jackpot         : 70 % et plus (erreur de tarif probable). Etait 60 : trop de promos low-cost (01/12)
   min_saving_short: 40    # economie minimale (EUR) pour alerter - courts trajets
   min_saving_long: 120    # idem long-courrier
   estimation_min_pct: 40  # tant que le prix habituel n'est qu'une ESTIMATION (pas d'historique), exige -40 %
+  error_min_samples: 15   # jackpot seulement si le prix habituel de la route vient d'au moins 15 releves (sinon gros deal)
 
 filters:
   max_stops: 2            # escales max par sens (null = pas de limite)

@@ -115,3 +115,10 @@ def test_with_alternatives_respects_max_dates(cfg):
     main = analyze.evaluate(make_task(), make_offer(100), 200, "estimation", cfg)
     cands = [(make_task(depart=date(2026, 12, d)), make_offer(100 + d)) for d in range(1, 9)]
     assert len(analyze.with_alternatives(main, cands, cfg).alternatives) == 2  # main + 2 = 3 dates
+
+
+def test_jackpot_needs_enough_route_samples(cfg):
+    cfg.thresholds.error_min_samples = 15
+    thin = analyze.evaluate(make_task(), make_offer(60), 200, "historique route (10 obs.)", cfg)
+    solid = analyze.evaluate(make_task(), make_offer(60), 200, "historique route (15 obs.)", cfg)
+    assert thin.tier == TIER_GREAT and solid.tier == TIER_ERROR
