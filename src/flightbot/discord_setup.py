@@ -46,7 +46,8 @@ def slot_specs(cfg: Config) -> list[SlotSpec]:
         ),
         SlotSpec(
             "error", "🚨┃jackpot-à-ne-pas-rater",
-            f"{t.error_pct:.0f} % et plus sous l'habituel : erreur de tarif probable. Ça disparaît en quelques heures, fonce vérifier.",
+            f"{t.error_pct:.0f} % et plus sous l'habituel, sur un trajet suivi depuis au moins {t.error_min_samples} relevés : "
+            "erreur de tarif probable. Ça disparaît en quelques heures, fonce vérifier.",
         ),
         SlotSpec("status", "🛰️┃radar", "Infos techniques du bot (scan bloqué, etc.). Rien à faire en général."),
     ]
