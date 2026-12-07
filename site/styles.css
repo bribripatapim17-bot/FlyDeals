@@ -14,6 +14,7 @@
   --green: #34c759;
   --orange: #ff9500;
   --red: #ff3b30;
+  --indigo: #5856d6;
   --seg-on: #ffffff;
   --material: rgba(249, 249, 249, 0.8);
   --shadow-seg: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
@@ -35,6 +36,7 @@
     --green: #30d158;
     --orange: #ff9f0a;
     --red: #ff453a;
+    --indigo: #7d7aff;
     --seg-on: #636366;
     --material: rgba(22, 22, 24, 0.78);
     --shadow-seg: 0 3px 8px rgba(0, 0, 0, 0.3);
@@ -172,6 +174,11 @@ main { max-width: 720px; margin: 0 auto; padding: 0 16px; }
 .dates li + li { box-shadow: 0 -0.5px 0 var(--sep); }
 .dates .when { flex: 1; min-width: 0; }
 .dates .when b { display: block; font-size: 16px; font-weight: 600; }
+.dates .when .we {
+  display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; vertical-align: 2px;
+  background: color-mix(in srgb, var(--indigo) 20%, transparent); color: var(--indigo);
+  font-size: 11px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; line-height: 1.4;
+}
 .dates .when small { display: block; font-size: 13px; color: var(--label-2); margin-top: 1px; }
 .dates .dprice { font-weight: 600; font-size: 17px; white-space: nowrap; }
 .btn-tinted {
