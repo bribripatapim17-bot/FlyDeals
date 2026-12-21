@@ -2,7 +2,7 @@
    Donnees : data/trains.json, produit par le bot a partir de l'open data officiel SNCF (tgvmax + tarifs).
    S'appuie sur les outils d'app.js : $, esc, state, show, toast, ago, savePrefs, renderNotif, switchRow, chipsBlock. */
 (() => {
-  const T = { data: null, seg: "max", dest: "", when: "", limit: 60, loading: null };
+  const T = { data: null, index: null, from: "", seg: "max", dest: "", when: "", limit: 60, loading: null };
   const SNCF = "https://www.sncf-connect.com/";
   const WEEK = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
   const TRAIN_VIEWS = ["trains", "tmap", "tsettings"];
@@ -53,9 +53,10 @@
     btn.classList.add("spin");
     T.loading = (async () => {
       try {
-        const res = await fetch(`data/trains.json?t=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        T.data = await res.json();
+        if (!T.index || manual) T.index = await getJSON("data/trains/index.json").catch(() => null);
+        T.from = pickFrom();
+        T.data = await getJSON(T.from ? `data/trains/${encodeURIComponent(T.from)}.json` : "data/trains.json");
+        fillFrom();
         fillDests();
         renderAll();
         if (manual) toast("À jour");
@@ -69,6 +70,44 @@
       }
     })();
     return T.loading;
+  }
+
+  async function getJSON(url) {
+    const res = await fetch(`${url}?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // ------------------------------------------------------------ gare de depart
+  /** Gare choisie : celle des reglages (envoyee au bot pour les notifs), sinon Nancy. */
+  function pickFrom() {
+    const list = T.index?.origins || [];
+    if (!list.length) return "";
+    const code = state.prefs.trains.from;
+    const hit = list.find((o) => o.code === code) || list.find((o) => o.id === T.from) || list.find((o) => o.id === T.index.default);
+    return (hit || list[0]).id;
+  }
+  const fromName = () => T.data?.origin?.name || "Nancy";
+  function fillFrom() {
+    const sel = $("#tfrom");
+    const list = T.index?.origins || [];
+    sel.closest(".toolbar").hidden = !list.length;
+    sel.innerHTML = list.map((o) => `<option value="${esc(o.id)}">Depuis ${esc(o.name)}</option>`).join("");
+    sel.value = T.from;
+    syncMenus();
+  }
+  async function changeFrom(id) {
+    const o = (T.index?.origins || []).find((x) => x.id === id);
+    if (!o) return;
+    T.from = id;
+    T.dest = "";
+    T.limit = 60;
+    state.prefs.trains.from = o.code;
+    state.prefs.trains.dests = [];   // les destinations dependent de la gare
+    savePrefs();
+    state.reg = null;  // renvoie le choix au bot (notifs de la bonne gare)
+    renderNotif();
+    await load();
   }
 
   function setStatus(cls, txt) {
@@ -156,11 +195,11 @@
   // ------------------------------------------------------------ carte
   function renderMap() {
     const d = T.data;
-    const home = proj(d.origin.coords);
+    const home = d.origin.coords ? proj(d.origin.coords) : null;
     const dests = Object.entries(d.destinations).filter(([, x]) => x.coords);
     const land = `<path class="land" d="M${FRANCE.map(([lon, lat]) => proj([lat, lon]).join(" ")).join(" L")} Z"/>`;
     // une ligne par destination directe avec places 0 € ; les correspondances passent par Paris
-    const rails = dests.filter(([, x]) => x.max && x.direct).map(([, x]) => {
+    const rails = !home ? "" : dests.filter(([, x]) => x.max && x.direct).map(([, x]) => {
       const [x2, y2] = proj(x.coords);
       return `<path class="rail" d="M${home.join(" ")} L${x2} ${y2}"/>`;
     }).join("");
@@ -178,9 +217,13 @@
       return `<circle class="stop ${x.max ? "" : "dim"}" cx="${cx}" cy="${cy}" r="${r.toFixed(1)}"/>` +
         (top.has(code) && !labelled.has(x.name.split(" ")[0]) && labelled.add(x.name.split(" ")[0]) ? `<text x="${(+cx + r + 3).toFixed(1)}" y="${(+cy + 4).toFixed(1)}">${esc(x.name.split(" ")[0])}</text>` : "");
     }).join("");
-    $("#tmap").innerHTML = `<svg viewBox="0 0 430 400" role="img" aria-label="Carte des destinations depuis Nancy ; la liste en dessous donne les mêmes informations">
+    const homeMark = home
+      ? `<circle class="home" cx="${home[0]}" cy="${home[1]}" r="5.5"/><text x="${(+home[0] + 8).toFixed(1)}" y="${(+home[1] + 4).toFixed(1)}">${esc(fromName().split(" ")[0])}</text>`
+      : "";
+    $("#tdests-title").textContent = `Destinations depuis ${fromName()}`;
+    $("#tmap").innerHTML = `<svg viewBox="0 0 430 400" role="img" aria-label="Carte des destinations depuis ${esc(fromName())} ; la liste en dessous donne les mêmes informations">
         ${land}${rails}${stops}
-        <circle class="home" cx="${home[0]}" cy="${home[1]}" r="5.5"/><text x="${(+home[0] + 8).toFixed(1)}" y="${(+home[1] + 4).toFixed(1)}">Nancy</text>
+        ${homeMark}
         ${hits.join("")}
       </svg>
       <div class="legend"><span><i></i>Places à 0 €</span><span><i class="dim"></i>Aucune place à 0 €</span></div>`;
@@ -228,7 +271,7 @@
     } catch (_) {
       status = `<div class="row"><span class="row-main row-sub">Notifications non prises en charge ici.</span></div>`;
     }
-    $("#tnotif").innerHTML = switchRow("", "Nouvelles places à 0 €", "MAX JEUNE ou MAX SENIOR, au départ de Nancy", 'data-tmax="1"', p.max) + status;
+    $("#tnotif").innerHTML = switchRow("", "Nouvelles places à 0 €", `MAX JEUNE ou MAX SENIOR, au départ de ${esc(fromName())}`, 'data-tmax="1"', p.max) + status;
     $("#tnotif-on")?.addEventListener("click", () => setMode("fly", "settings"));
 
     const dests = Object.entries(T.data?.destinations || {}).sort((a, b) => b[1].max - a[1].max || a[1].name.localeCompare(b[1].name, "fr"));
@@ -291,6 +334,7 @@
     renderSeg();
     renderList();
   });
+  $("#tfrom").addEventListener("change", (e) => changeFrom(e.target.value));
   $("#tdest").addEventListener("change", (e) => { T.dest = e.target.value; T.limit = 60; renderSeg(); renderList(); });
   $("#twhen").addEventListener("change", (e) => { T.when = e.target.value; T.limit = 60; renderSeg(); renderList(); });
   const pick = (e) => {

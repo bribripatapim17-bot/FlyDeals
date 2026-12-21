@@ -118,6 +118,9 @@
       <button class="caption status" id="trains-status" type="button"><span class="dot"></span><span class="txt">Chargement…</span></button>
       <div class="segmented" id="tseg" role="tablist" aria-label="Type de place"></div>
       <div class="toolbar">
+        <label class="menu menu-from"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="tfrom" aria-label="Gare de départ"><option value="">Nancy</option></select></label>
+      </div>
+      <div class="toolbar">
         <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="tdest" aria-label="Destination"><option value="">Toutes les destinations</option></select></label>
         <label class="menu"><span class="menu-label"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9 4-4 4 4M8 15l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><select id="twhen" aria-label="Quand">
             <option value="">Tous les jours</option>
@@ -139,7 +142,7 @@
       <h1 class="large-title">Carte</h1>
       <p class="caption" id="tmap-caption"></p>
       <div class="t-map" id="tmap"></div>
-      <p class="group-header">Destinations depuis Nancy</p>
+      <p class="group-header" id="tdests-title">Destinations depuis Nancy</p>
       <ul class="group list" id="tdests"></ul>
     </section>
 
@@ -148,7 +151,7 @@
       <h1 class="large-title">Réglages</h1>
       <p class="group-header">Notifications</p>
       <div class="group" id="tnotif"></div>
-      <p class="group-footer" id="tnotif-footer">Une notification quand une place à 0 € (MAX JEUNE / MAX SENIOR) se libère au départ de Nancy. Le bot vérifie l'open data SNCF chaque matin.</p>
+      <p class="group-footer" id="tnotif-footer">Une notification quand une place à 0 € (MAX JEUNE / MAX SENIOR) se libère au départ de ta gare (choisie en haut de la liste des trains). Le bot vérifie l'open data SNCF chaque matin.</p>
       <p class="group-header">Destinations surveillées</p>
       <div class="group" id="tpref-dests"></div>
       <p class="group-header">D'où viennent les trains</p>

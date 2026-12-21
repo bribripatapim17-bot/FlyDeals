@@ -261,14 +261,14 @@ function syncMenus() {
 }
 
 // ---------------------------------------------------------------- preferences de notification
-const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [], trains: { max: false, dests: [] } };
+const DEFAULT_PREFS = { tiers: ["error", "great"], allDests: true, dests: [], allOrigins: true, origins: [], trains: { max: false, dests: [], from: "" } };
 function loadPrefs() {
-  const fresh = () => ({ ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers], trains: { max: false, dests: [] } });
+  const fresh = () => ({ ...DEFAULT_PREFS, tiers: [...DEFAULT_PREFS.tiers], trains: { max: false, dests: [], from: "" } });
   try {
     const p = JSON.parse(localStorage.getItem("flydeals-prefs") || "null");
     if (p && Array.isArray(p.tiers)) {
       const t = p.trains && typeof p.trains === "object" ? p.trains : {};
-      return { ...fresh(), ...p, trains: { max: t.max === true, dests: Array.isArray(t.dests) ? t.dests : [] } };
+      return { ...fresh(), ...p, trains: { max: t.max === true, dests: Array.isArray(t.dests) ? t.dests : [], from: typeof t.from === "string" ? t.from : "" } };
     }
   } catch (_) { /* rien */ }
   return fresh();
@@ -283,7 +283,7 @@ function prefsForCode() {
   const p = state.prefs;
   return {
     tiers: [...p.tiers], dests: p.allDests ? [] : [...p.dests], origins: p.allOrigins ? [] : [...p.origins],
-    trains: { max: p.trains.max, dests: [...p.trains.dests] },
+    trains: { max: p.trains.max, dests: [...p.trains.dests], from: p.trains.from || "" },
   };
 }
 function switchRow(color, title, sub, attrs, checked) {

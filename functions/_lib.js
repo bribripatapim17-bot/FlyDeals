@@ -40,7 +40,7 @@ export function cleanPrefs(raw) {
   const out = { dests: codes(p.dests), origins: codes(p.origins) };
   if (Array.isArray(p.tiers)) out.tiers = TIERS.filter((t) => p.tiers.includes(t));
   const t = p.trains && typeof p.trains === "object" ? p.trains : {};
-  out.trains = { max: t.max === true, dests: stations(t.dests) };
+  out.trains = { max: t.max === true, dests: stations(t.dests), from: typeof t.from === "string" ? t.from.trim().slice(0, 60) : "" };
   return out;
 }
 

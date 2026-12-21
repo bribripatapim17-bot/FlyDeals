@@ -182,8 +182,10 @@ def run_scan(
     if res.aborted:
         log.error("scan interrompu: %s", res.aborted)
         last = store.get_meta("blocked_alert_ts")
-        if not dry_run and notifiers and (last is None or now - float(last) > BLOCKED_ALERT_COOLDOWN_H * 3600):
-            if notify_text(notifiers, f"⚠️ **Flight Deals** : scan interrompu — {res.aborted}"):
+        # info technique : Discord (#radar) seulement, jamais sur le telephone
+        tech = [n for n in notifiers if getattr(n, "name", "") != "webpush"]
+        if not dry_run and tech and (last is None or now - float(last) > BLOCKED_ALERT_COOLDOWN_H * 3600):
+            if notify_text(tech, f"⚠️ **Flight Deals** : scan interrompu — {res.aborted}"):
                 store.set_meta("blocked_alert_ts", str(now))
     return res
 
@@ -431,11 +433,11 @@ def cmd_trains(cfg: Config, out_dir: str, state_dir: str, dry_run: bool) -> int:
             log.warning("canal ignore - %s", p)
         notifier = notifiers[0] if notifiers else None
     try:
-        res = trains.run(Path(state_dir), Path(out_dir) / "trains.json", cfg.webpush.site_url, notifier)
+        res = trains.run(Path(state_dir), Path(out_dir), cfg.webpush.site_url, notifier)
     except Exception as exc:  # l'open data indisponible ne doit pas faire echouer le scan des vols
         log.warning("trains : echec (%s)", exc)
         return 1
-    print(f"Trains : {res['trips']} trajets ({'mis a jour' if res['changed'] else 'inchange'}), {res['sent']} notif(s)")
+    print(f"Trains : {res['origins']} gares, {res['trips']} trajets ({'mis a jour' if res['changed'] else 'inchange'}), {res['sent']} notif(s)")
     return 0
 
 

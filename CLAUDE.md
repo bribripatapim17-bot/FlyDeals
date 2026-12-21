@@ -18,8 +18,9 @@ Bot Python qui repère les vols pas chers / erreurs de tarif (Google Flights) au
 
 ## TrainDeals (mode Trains de la même appli)
 
-- `src/flightbot/trains.py` + `site/trains.js` : trains au départ de Nancy d'après l'open data SNCF (`tgvmax` = places MAX JEUNE à 0 €, `tarifs-tgv-inoui-ouigo` / `tarifs-intercites` = fourchettes de prix). Mis à jour par la SNCF chaque matin ; le bot ne retélécharge que si `data_processed` change.
-- Commande : `.venv/Scripts/python.exe -m flightbot trains --dry-run --out site/data`. Notifs : seulement les places 0 € apparues depuis le passage précédent, pour les téléphones qui ont activé `prefs.trains.max`.
+- `src/flightbot/trains.py` + `site/trains.js` : trains au départ de **toutes les gares de France** (~285, Nancy par défaut ; gares étrangères exclues via `origine_iata`) d'après l'open data SNCF (`tgvmax` = places MAX JEUNE à 0 €, `tarifs-tgv-inoui-ouigo` / `tarifs-intercites` = fourchettes de prix). Mis à jour par la SNCF chaque matin ; le bot ne retélécharge que si `data_processed` change.
+- Commande : `.venv/Scripts/python.exe -m flightbot trains --dry-run --out site/data` (~1 min, ~42 Mo : `site/data/trains/<gare>.json` + `index.json`, et `trains.json` = Nancy pour les anciennes versions de l'appli ; copie en cache dans `state/trains_site/`). Notifs : seulement les places 0 € apparues depuis le passage précédent, pour les téléphones qui ont activé `prefs.trains.max`, et seulement pour la gare choisie dans l'appli (`prefs.trains.from`, vide = Nancy).
+- L'alerte « scan interrompu » (Google bloque) part seulement sur Discord #radar, jamais sur le téléphone (demande du 21/12).
 - Pas de prix payants en direct : SNCF Connect et Trainline sont protégés anti-robots (DataDome) — ne pas les scraper.
 
 ## Registre des téléphones

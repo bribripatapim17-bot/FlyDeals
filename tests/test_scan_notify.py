@@ -151,6 +151,15 @@ def test_blocked_aborts_and_alerts_once(cfg):
     assert len(rec.texts) == 2
 
 
+def test_blocked_alert_goes_to_discord_not_phone(cfg):
+    cfg.scan.max_consecutive_failures = 2
+    discord, phone = Recorder(), Recorder()
+    phone.name = "webpush"
+    run_scan(cfg, Store(":memory:"), FakeClient(error=SearchError("page inattendue")), [discord, phone],
+             dry_run=False, limit=20, today=TODAY, now_fn=lambda: NOW, sleep=lambda s: None, rng=random.Random(0))
+    assert len(discord.texts) == 1 and phone.texts == []
+
+
 def test_consecutive_failures_abort(cfg):
     cfg.scan.max_consecutive_failures = 3
     client = FakeClient(error=SearchError("page inattendue"))

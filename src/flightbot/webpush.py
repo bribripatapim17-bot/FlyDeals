@@ -88,7 +88,8 @@ def _prefs(raw) -> dict:
     trains = raw.get("trains") if isinstance(raw.get("trains"), dict) else {}
     return {
         "tiers": tiers, "dests": _codes(raw.get("dests")), "origins": _codes(raw.get("origins")),
-        "trains": {"max": trains.get("max") is True, "dests": _stations(trains.get("dests"))},
+        "trains": {"max": trains.get("max") is True, "dests": _stations(trains.get("dests")),
+                   "from": (_stations([trains.get("from")]) or [""])[0] if isinstance(trains.get("from"), str) else ""},
     }
 
 
