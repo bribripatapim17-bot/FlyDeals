@@ -14,7 +14,7 @@ import requests
 
 from .analyze import TIER_ERROR, TIER_GOOD, TIER_GREAT, TIER_RANK, Deal
 from .config import Config, Webpush
-from .links import google_flights_url, skyscanner_url
+from .links import book_url, google_flights_url
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ def short_airlines(airlines: tuple[str, ...]) -> str:
 
 
 def _links(origin: str, dest: str, depart: date, ret: date) -> tuple[str, str]:
-    return skyscanner_url(origin, dest, depart, ret), google_flights_url(origin, dest, depart, ret)
+    return book_url(origin, dest, depart, ret), google_flights_url(origin, dest, depart, ret)
 
 
 def _dates(deal: Deal) -> list[tuple[date, date, int, tuple[str, ...], int]]:
@@ -117,11 +117,11 @@ def deal_embed(deal: Deal, cfg: Config) -> dict:
     lines = []
     medals = ["🥇", "🥈", "🥉"]
     for i, (dep, ret, price, airlines, stops) in enumerate(rows):
-        sky = skyscanner_url(t.origin, t.dest, dep, ret)
+        sky = book_url(t.origin, t.dest, dep, ret)
         lead = medals[i] if i < len(medals) else "▫️"
         lines.append(
             f"{lead} **{fmt_range(dep, ret)}** · {(ret - dep).days} j · **{price} €** · "
-            f"{short_airlines(airlines)} · {stops_text(stops)} · [Skyscanner]({sky})"
+            f"{short_airlines(airlines)} · {stops_text(stops)} · [Réserver]({sky})"
         )
     # Discord refuse un champ > 1024 caracteres (et donc tout le message) : on retire des dates plutot que d'echouer.
     while len(lines) > 1 and len("\n".join(lines)) > DISCORD_FIELD_MAX:
@@ -349,7 +349,7 @@ def _email_card(d: Deal, cfg: Config) -> tuple[str, str]:
             f"<span style='color:#6b7280;font-size:12px'>{(ret - dep).days} j · {html.escape(short_airlines(airlines))} · {stops_text(stops)}</span></td>"
             f"<td align='right' style='padding:10px 0;border-top:1px solid #eef0f3;white-space:nowrap'>"
             f"<span style='font-size:18px;font-weight:800;color:#111827;margin-right:10px'>{price}&nbsp;€</span>"
-            f"<a href='{sky}' style='display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;padding:8px 14px;border-radius:999px'>Skyscanner</a> "
+            f"<a href='{sky}' style='display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;padding:8px 14px;border-radius:999px'>Réserver</a> "
             f"<a href='{gf}' style='color:#6b7280;font-size:12px;margin-left:4px'>Google</a></td></tr>"
         )
     warn = (
@@ -431,6 +431,67 @@ class EmailSMTP:
         self._send("✈️ Flight Deals — information", text)
 
 
+# --- Telegram (canal public) -------------------------------------------------------
+TELEGRAM_FOOTER = "Prix à re-vérifier avant de réserver. Lien partenaire : petite commission pour FlyDeals, sans surcoût pour toi."
+
+
+def telegram_text(deal: Deal, cfg: Config, site_url: str = "") -> str:
+    """Message HTML court pour un canal Telegram public (limite 4096 caracteres)."""
+    emoji, label, _ = TIER_STYLE[deal.tier]
+    t, o = deal.task, deal.offer
+    lines = [
+        f"{emoji} <b>{html.escape(route_label(deal, cfg))}</b>",
+        f"<b>{deal.price} €</b> au lieu de ~{deal.ref} € (−{deal.pct_off:.0f} %) · {html.escape(label)}",
+        f"{html.escape(', '.join(o.airlines) or 'n/c')} · {stops_text(o.stops)} · A/R 1 adulte",
+        "",
+    ]
+    for dep, ret, price, airlines, stops in _dates(deal)[:5]:
+        url = book_url(t.origin, t.dest, dep, ret)
+        lines.append(f"📅 {fmt_range(dep, ret)} ({(ret - dep).days} j) · <b>{price} €</b> · <a href=\"{html.escape(url)}\">Réserver</a>")
+    if site_url:
+        lines += ["", f"📱 Tous les bons plans : {html.escape(site_url)}"]
+    lines += ["", f"<i>{html.escape(TELEGRAM_FOOTER)}</i>"]
+    return "\n".join(lines)
+
+
+class TelegramChannel:
+    """Poste chaque bon plan dans un canal Telegram public (le bot doit y etre administrateur)."""
+
+    name = "telegram"
+
+    def __init__(self, token: str, chat_id: str, min_tier: str = TIER_GOOD, site_url: str = ""):
+        self._url = f"https://api.telegram.org/bot{token}/sendMessage"
+        self._chat_id = chat_id
+        self._min_rank = TIER_RANK[min_tier]
+        self._site_url = site_url
+
+    def _post(self, text: str) -> None:
+        payload = {"chat_id": self._chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+        for _ in range(3):
+            resp = requests.post(self._url, json=payload, timeout=20)
+            if resp.status_code == 429:
+                try:
+                    wait = float(resp.json().get("parameters", {}).get("retry_after", 3))
+                except ValueError:
+                    wait = 3.0
+                time.sleep(min(wait, 30) + 0.5)
+                continue
+            if resp.status_code >= 300:
+                raise NotifyError(f"Telegram HTTP {resp.status_code}: {resp.text[:160]}")
+            return
+        raise NotifyError("Telegram: trop de 429 (rate limit)")
+
+    def send_deals(self, deals: list[Deal], cfg: Config) -> None:
+        # Jamais d'offre fictive sur un canal public.
+        public = [d for d in deals if not d.sample and TIER_RANK[d.tier] >= self._min_rank]
+        for d in sorted(public, key=lambda d: (-TIER_RANK[d.tier], -d.pct_off)):
+            self._post(telegram_text(d, cfg, self._site_url))
+
+    def send_text(self, text: str) -> None:
+        # Les infos techniques (scan bloque...) ne vont pas sur le canal public.
+        log.debug("telegram: message technique ignoré (%s)", text[:60])
+
+
 # --- fabrique --------------------------------------------------------------------
 def build_notifiers(
     channels: list[str],
@@ -443,7 +504,17 @@ def build_notifiers(
     problems: list[str] = []
     user_id = env.get("DISCORD_USER_ID") or None
     for ch in channels:
-        if ch == "webpush":
+        if ch == "telegram":
+            token, chat = env.get("TELEGRAM_BOT_TOKEN"), env.get("TELEGRAM_CHANNEL")
+            if token and chat:
+                settings = webpush_settings or Webpush()
+                min_tier = env.get("TELEGRAM_MIN_TIER") or TIER_GOOD
+                if min_tier not in TIER_RANK:
+                    min_tier = TIER_GOOD
+                notifiers.append(TelegramChannel(token, chat, min_tier, settings.site_url))
+            else:
+                problems.append("telegram: TELEGRAM_BOT_TOKEN et/ou TELEGRAM_CHANNEL manquant")
+        elif ch == "webpush":
             key, raw_subs = env.get("VAPID_PRIVATE_KEY"), env.get("WEBPUSH_SUBSCRIPTIONS") or ""
             settings = webpush_settings or Webpush()
             if not key:

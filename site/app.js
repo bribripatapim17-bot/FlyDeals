@@ -149,7 +149,7 @@ function dealCard(d, firstOfRoute) {
       (x) => `<li>
         <div class="when"><b>${range(x.depart, x.ret)}${coversWeekend(x.depart, x.ret) ? `<span class="we">Week-end</span>` : ""}</b><small>${x.stay} jours · ${esc(airlines(x.airlines))} · ${stops(x.stops)}</small></div>
         <span class="dprice">${x.price} €</span>
-        <a class="btn-tinted" href="${esc(x.sky)}" target="_blank" rel="noopener" aria-label="Voir sur Skyscanner">Voir${ICON.chevron}</a>
+        <a class="btn-tinted" href="${esc(x.sky)}" target="_blank" rel="noopener" aria-label="Voir le vol">Voir${ICON.chevron}</a>
       </li>`
     )
     .join("");

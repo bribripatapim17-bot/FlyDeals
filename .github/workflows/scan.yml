@@ -74,6 +74,10 @@ jobs:
           FLIGHTBOT_PROXY: ${{ secrets.FLIGHTBOT_PROXY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           WEBPUSH_SUBSCRIPTIONS: ${{ secrets.WEBPUSH_SUBSCRIPTIONS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
+          TELEGRAM_MIN_TIER: ${{ vars.TELEGRAM_MIN_TIER }}
+          TRAVELPAYOUTS_MARKER: ${{ vars.TRAVELPAYOUTS_MARKER }}
         run: python -m flightbot --limit ${{ inputs.limit || '150' }} ${{ inputs.dry_run == true && '--dry-run' || '' }}
 
       # Site (PWA) sur Cloudflare Pages : seulement si les secrets CLOUDFLARE_* existent.
@@ -81,6 +85,7 @@ jobs:
         if: ${{ !cancelled() && env.HAS_CLOUDFLARE == 'true' }}
         env:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          TRAVELPAYOUTS_MARKER: ${{ vars.TRAVELPAYOUTS_MARKER }}
         run: python -m flightbot export-site --out site/data
 
       # TrainDeals : open data SNCF (mis a jour chaque matin ; retelecharge seulement s'il a change)

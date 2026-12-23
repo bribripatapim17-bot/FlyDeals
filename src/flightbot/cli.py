@@ -183,7 +183,7 @@ def run_scan(
         log.error("scan interrompu: %s", res.aborted)
         last = store.get_meta("blocked_alert_ts")
         # info technique : Discord (#radar) seulement, jamais sur le telephone
-        tech = [n for n in notifiers if getattr(n, "name", "") != "webpush"]
+        tech = [n for n in notifiers if getattr(n, "name", "") not in ("webpush", "telegram")]
         if not dry_run and tech and (last is None or now - float(last) > BLOCKED_ALERT_COOLDOWN_H * 3600):
             if notify_text(tech, f"⚠️ **Flight Deals** : scan interrompu — {res.aborted}"):
                 store.set_meta("blocked_alert_ts", str(now))
@@ -500,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, help="nombre max de requetes Google (defaut: scan.per_run_limit)")
     ap.add_argument("--dry-run", action="store_true", help="n'envoie aucune alerte, affiche ce qui serait envoye")
     ap.add_argument("--channel", action="append",
-                    choices=["discord_channels", "discord_webhook", "discord_dm", "email", "webpush"],
+                    choices=["discord_channels", "discord_webhook", "discord_dm", "email", "webpush", "telegram"],
                     help="pour test-notify : limite a ce(s) canal(aux)")
     ap.add_argument("--out", help="pour preview (defaut: preview) / export-site (defaut: site/data) : dossier de sortie")
     ap.add_argument("-v", "--verbose", action="store_true")

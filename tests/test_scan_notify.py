@@ -215,7 +215,7 @@ def test_embed_respects_discord_limits_even_with_many_dates(cfg):
 def test_email_has_prices_all_dates_and_buttons(cfg):
     deal = make_deal(cfg)
     text, html = notify.email_bodies([deal], cfg)
-    assert html.count("Skyscanner</a>") == 3 and "line-through" in html and "−79" in html
+    assert html.count("Réserver</a>") == 3 and "line-through" in html and "−79" in html
     assert "21 nov. → 5 déc." in html and "28 nov. → 12 déc." in html
     assert "skyscanner.fr" in text and "189 EUR" in text
     subject = notify.email_subject([deal], cfg)
@@ -316,3 +316,24 @@ def test_one_failing_channel_does_not_block_others(cfg):
 
     ok = Recorder()
     assert notify.notify_deals([Boom(), ok], [make_deal(cfg)], cfg) == 1 and ok.deals
+
+
+def test_telegram_posts_only_real_deals(monkeypatch, cfg):
+    from types import SimpleNamespace
+
+    from flightbot import notify
+
+    sent = []
+    monkeypatch.setattr(notify.requests, "post", lambda url, json, timeout: sent.append(json) or SimpleNamespace(status_code=200, text="ok"))
+    notifiers, problems = notify.build_notifiers(["telegram"], {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHANNEL": "@c"})
+    assert not problems and notifiers[0].name == "telegram"
+    import dataclasses
+
+    real = make_deal(cfg)
+    fake = dataclasses.replace(real, sample=True)
+    notifiers[0].send_deals([real, fake], cfg)
+    assert len(sent) == 1 and sent[0]["chat_id"] == "@c" and "Réserver" in sent[0]["text"]
+    notifiers[0].send_text("scan bloqué")  # jamais sur le canal public
+    assert len(sent) == 1
+    _, problems = notify.build_notifiers(["telegram"], {})
+    assert problems

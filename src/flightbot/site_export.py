@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .analyze import Deal
 from .config import Config
-from .links import google_flights_url, skyscanner_url
+from .links import book_url, google_flights_url
 from .notify import TIER_STYLE
 from .planner import Task
 from .search import Offer
@@ -33,12 +33,12 @@ def deal_to_dict(deal: Deal, cfg: Config, ts: float) -> dict:
     dates = [
         {
             "depart": t.depart.isoformat(), "ret": t.ret.isoformat(), "stay": t.stay, "price": deal.price,
-            "airlines": list(o.airlines), "stops": o.stops, "sky": skyscanner_url(t.origin, t.dest, t.depart, t.ret),
+            "airlines": list(o.airlines), "stops": o.stops, "sky": book_url(t.origin, t.dest, t.depart, t.ret),
         }
     ] + [
         {
             "depart": a.depart.isoformat(), "ret": a.ret.isoformat(), "stay": a.stay, "price": a.price,
-            "airlines": list(a.airlines), "stops": a.stops, "sky": skyscanner_url(t.origin, t.dest, a.depart, a.ret),
+            "airlines": list(a.airlines), "stops": a.stops, "sky": book_url(t.origin, t.dest, a.depart, a.ret),
         }
         for a in deal.alternatives
     ]
@@ -75,7 +75,7 @@ def observation_to_dict(task: Task, offer: Offer, ref: int, source: str, pct: fl
         "pct": round(pct, 1),
         "airlines": list(offer.airlines),
         "stops": offer.stops,
-        "sky": skyscanner_url(task.origin, task.dest, task.depart, task.ret),
+        "sky": book_url(task.origin, task.dest, task.depart, task.ret),
     }
 
 

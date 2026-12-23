@@ -44,8 +44,9 @@ origins:
 #   discord_dm       : message prive du bot
 #   email
 #   webpush          : notifications du site (PWA) sur ton telephone (voir `webpush:` ci-dessous)
+#   telegram         : canal Telegram PUBLIC (secrets TELEGRAM_BOT_TOKEN + TELEGRAM_CHANNEL) ; ignore tant qu'ils manquent
 # `setup-discord` remplace automatiquement discord_webhook par discord_channels une fois les salons crees.
-channels: [discord_channels, webpush]
+channels: [discord_channels, webpush, telegram]
 
 # Site (PWA) et ses notifications. Secrets : VAPID_PRIVATE_KEY et WEBPUSH_SUBSCRIPTIONS (.env / GitHub).
 webpush:

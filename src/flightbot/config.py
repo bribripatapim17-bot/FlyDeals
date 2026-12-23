@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-CHANNELS = ("discord_channels", "discord_webhook", "discord_dm", "email", "webpush")
+CHANNELS = ("discord_channels", "discord_webhook", "discord_dm", "email", "webpush", "telegram")
 KINDS = ("short", "long")
 DISCORD_SLOTS = ("good", "great", "error", "status")  # un salon par niveau d'alerte + un salon d'infos du bot
 

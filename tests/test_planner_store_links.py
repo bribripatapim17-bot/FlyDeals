@@ -131,3 +131,13 @@ def test_store_persists_across_connections(tmp_path):
     s2 = Store(db)
     assert s2.route_state() == {("LYS", "BCN"): (5.0, 99)} and s2.get_meta("a") == "b"
     assert s2.history("LYS", "BCN", 0) == [99] and s2.history_dest("BCN", 0) == [99]
+
+
+def test_book_url_uses_affiliate_marker_when_set(monkeypatch):
+    from flightbot.links import book_url
+
+    monkeypatch.delenv("TRAVELPAYOUTS_MARKER", raising=False)
+    assert book_url("LUX", "BCN", date(2027, 3, 5), date(2027, 3, 12)).startswith("https://www.skyscanner.fr/")
+    monkeypatch.setenv("TRAVELPAYOUTS_MARKER", "123456")
+    url = book_url("lux", "bcn", date(2027, 3, 5), date(2027, 3, 12))
+    assert url == "https://www.aviasales.com/search/LUX0503BCN12031?marker=123456&currency=eur&locale=fr"

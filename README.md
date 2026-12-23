@@ -19,6 +19,15 @@ Chaque alerte regroupe une route et propose **plusieurs dates** (jusqu'à 5), av
 
 Seuils réglables dans `config.yaml` (`thresholds:`). Tant que le prix « habituel » n'est qu'une de mes estimations (premiers jours), il faut ≥ 40 % pour être alerté, et **le niveau jackpot (avec mention @toi) est réservé aux routes « calibrées »** : au moins 8 prix relevés sur CETTE route. Une estimation, ou une médiane qui mélange toutes les origines vers une destination, plafonne à « gros deal ».
 
+## 💶 Gagner de l'argent avec FlyDeals (liens affiliés + canal Telegram)
+
+Deux réglages, tous deux facultatifs (sans eux, rien ne change) :
+
+1. **Liens affiliés Aviasales** : crée un compte gratuit sur [travelpayouts.com](https://www.travelpayouts.com/), rejoins le programme Aviasales et copie ton **marker** (Profil). Dans GitHub → *Settings → Secrets and variables → Actions → Variables* → `TRAVELPAYOUTS_MARKER`. Tous les boutons « Réserver » (Discord, email, site, Telegram) passent alors par Aviasales : ~1,1 à 1,3 % du prix du billet te revient, cookie 30 jours. Sans marker : liens Skyscanner comme avant.
+2. **Canal Telegram public** : crée un canal public (ex. `@flydeals_nancy`), puis un bot avec [@BotFather](https://t.me/BotFather) (`/newbot`), et ajoute ce bot comme **administrateur** du canal. Dans l'environnement GitHub `DISCORD_BOT_TOKEN`, ajoute les secrets `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHANNEL` (`@flydeals_nancy`). Option : variable `TELEGRAM_MIN_TIER` (`good` par défaut, `great` pour moins de messages). Les offres fictives et les infos techniques ne partent jamais sur le canal.
+
+Le plan d'action complet (contenu TikTok/Instagram, croissance) est dans le fil Claude « Créer un revenu passif ».
+
 ## 📱 Le site FlyDeals (appli sur l'écran d'accueil)
 
 Le dossier `site/` est une appli web (PWA) : bons plans avec filtres (départ, destination, niveau, tri), flux **En direct** des derniers prix relevés, état de calibration du bot, et **notifications gratuites** sur ton téléphone. Elle est publiée sur **Cloudflare Pages** par le workflow GitHub, à chaque scan.
