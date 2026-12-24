@@ -33,12 +33,11 @@ function day(iso) {
   return `${d} ${MONTHS[m - 1]}`;
 }
 const range = (a, b) => `${day(a)} – ${day(b)}`;
-// Vrai si le séjour couvre un samedi ET le dimanche qui suit (départ au plus tard le samedi, retour au plus tôt le dimanche)
-function coversWeekend(a, b) {
+// Vrai week-end : départ jeudi, vendredi ou samedi, retour le dimanche ou le lundi qui suit (4 nuits maximum)
+function isWeekend(a, b) {
   const utc = (iso) => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d); };
-  const start = utc(a), end = utc(b), DAY = 864e5;
-  for (let t = start; t + DAY <= end; t += DAY) if (new Date(t).getUTCDay() === 6) return true;
-  return false;
+  const start = utc(a), end = utc(b), nights = (end - start) / 864e5;
+  return nights >= 1 && nights <= 4 && [4, 5, 6].includes(new Date(start).getUTCDay()) && [0, 1].includes(new Date(end).getUTCDay());
 }
 const stops = (n) => (n === 0 ? "direct" : `${n} escale${n > 1 ? "s" : ""}`);
 const duration = (min) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
@@ -147,7 +146,7 @@ function dealCard(d, firstOfRoute) {
   const rows = d.dates
     .map(
       (x) => `<li>
-        <div class="when"><b>${range(x.depart, x.ret)}${coversWeekend(x.depart, x.ret) ? `<span class="we">Week-end</span>` : ""}</b><small>${x.stay} jours · ${esc(airlines(x.airlines))} · ${stops(x.stops)}</small></div>
+        <div class="when"><b>${range(x.depart, x.ret)}${isWeekend(x.depart, x.ret) ? `<span class="we">Week-end</span>` : ""}</b><small>${x.stay} jours · ${esc(airlines(x.airlines))} · ${stops(x.stops)}</small></div>
         <span class="dprice">${x.price} €</span>
         <a class="btn-tinted" href="${esc(x.sky)}" target="_blank" rel="noopener" aria-label="Voir sur Skyscanner">Voir${ICON.chevron}</a>
       </li>`
